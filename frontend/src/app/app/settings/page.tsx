@@ -2214,7 +2214,7 @@ export default function SettingsPage() {
   const formatRoleDisplayName = (roleName: string) => {
     if (!roleName) return 'Role';
     const upper = roleName.toUpperCase();
-    if (upper === 'ADMIN') return 'Admin';
+    if (upper === 'ADMIN') return 'Administrator';
     /* LEGACY_ROLE_COMMENTED_OUT:
     if (upper === 'MANAGER') return 'Manager';
     if (upper === 'MEMBER') return 'Member';
@@ -5018,7 +5018,7 @@ export default function SettingsPage() {
                     <option value="MANAGER">Role: Manager</option>
                     */}
                     <option value="MEMBER">Role: Staff (Role / Designation)</option>
-                    <option value="ADMIN">Role: Admin</option>
+                    <option value="ADMIN">Role: Administrator</option>
                   </select>
                 </div>
                 <div className="flex gap-1.5">

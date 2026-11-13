@@ -558,13 +558,26 @@ export class WorkspacesService {
       preStepper.modulesDone = true;
       updatedSettings.preStepper = preStepper;
     } else if (step === 'org_structure_choice') {
-      const choice = data?.choice === 'skip_later' ? 'skip_later' : 'setup_now';
+      const choice = data?.choice === 'skip_later' ? 'skip_later' : data?.choice === 'appoint_admin' ? 'appoint_admin' : 'setup_now';
       preStepper.welcomeDone = true;
       preStepper.industriesDone = true;
       preStepper.modulesDone = true;
       preStepper.orgStructureChoice = choice;
       preStepper.skipped = choice === 'skip_later';
       updatedSettings.preStepper = preStepper;
+    } else if (step === 'appoint_administrator' || step === 'appoint_admin') {
+      preStepper.welcomeDone = true;
+      preStepper.industriesDone = true;
+      preStepper.modulesDone = true;
+      preStepper.orgStructureChoice = 'appoint_admin';
+      preStepper.administratorAppointed = true;
+      if (data?.email) preStepper.administratorEmail = data.email;
+      if (data?.permissions) preStepper.administratorPermissions = data.permissions;
+      updatedSettings.preStepper = preStepper;
+    } else if (step === 'team_features') {
+      if (data?.teamFeatures && typeof data.teamFeatures === 'object') {
+        updatedSettings.teamFeatures = data.teamFeatures;
+      }
     } else if (step === 'roles') {
       const rolesList = Array.isArray(data?.roles) ? data.roles : Array.isArray(data) ? data : [];
       await this.upsertStaffRolesFromOnboarding(workspaceId, rolesList, updatedSettings);

@@ -150,7 +150,7 @@ export default function HomePage() {
     role === 'OWNER'
       ? 'Owner'
       : role === 'ADMIN'
-      ? 'Admin'
+      ? 'Administrator'
       : activeWorkspace?.role?.name || activeWorkspace?.designation?.title || 'Staff';
   const departmentName = activeWorkspace?.department?.name || 'Engineering';
 
@@ -257,15 +257,62 @@ export default function HomePage() {
         <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="space-y-0.5 max-w-xl">
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              {greeting}, {profile?.firstName || 'John'}!
+              {role === 'ADMIN' || role === 'OWNER'
+                ? 'Welcome back, Administrator!'
+                : `${greeting}, ${profile?.firstName || 'User'}!`}
             </h1>
             <p className="text-xs text-slate-600 dark:text-slate-300 font-normal leading-relaxed">
-              Here&apos;s what&apos;s happening in your workspace today.
+              Here&apos;s what&apos;s happening in your organisation. {new Date().toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
             </p>
           </div>
 
           {/* Right Vector Illustration */}
           <BannerIllustration className="shrink-0 -my-1.5" />
+        </div>
+      </div>
+
+      {/* QUICK ACCESS (Screen 12 from Storyboard) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900/90 shadow-xs">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          Quick Access
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => router.push('/app/projects')}
+            className="text-xs h-8 gap-1.5 font-medium hover:text-primary hover:border-primary/50"
+          >
+            <Plus className="h-3.5 w-3.5 text-primary" />
+            Create Project
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => router.push('/app/calendar')}
+            className="text-xs h-8 gap-1.5 font-medium hover:text-primary hover:border-primary/50"
+          >
+            <Calendar className="h-3.5 w-3.5 text-blue-500" />
+            View Calendar
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => router.push('/app/people')}
+            className="text-xs h-8 gap-1.5 font-medium hover:text-primary hover:border-primary/50"
+          >
+            <Users className="h-3.5 w-3.5 text-emerald-500" />
+            Team Directory
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => router.push('/app/analytics')}
+            className="text-xs h-8 gap-1.5 font-medium hover:text-primary hover:border-primary/50"
+          >
+            <FileText className="h-3.5 w-3.5 text-amber-500" />
+            Reports
+          </Button>
         </div>
       </div>
 

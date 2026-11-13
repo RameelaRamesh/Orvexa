@@ -11,6 +11,7 @@ import {
   PreStepperOnboarding,
   type PreStepperStage,
 } from '@/components/onboarding/PreStepperOnboarding';
+import { OrganisationControlCentre } from '@/components/control-centre/OrganisationControlCentre';
 import {
   Building2,
   Calendar,
@@ -112,6 +113,7 @@ function OnboardingJourneyContent() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<any>(null);
   const [showPreStepper, setShowPreStepper] = useState<boolean>(false);
+  const [showControlCentre, setShowControlCentre] = useState<boolean>(modeParam === 'control-centre');
   const [preStepperStage, setPreStepperStage] = useState<PreStepperStage>('welcome');
   const [activeStep, setActiveStep] = useState<string>('profile');
 
@@ -747,7 +749,7 @@ function OnboardingJourneyContent() {
         email: inviteEmail.trim(),
         firstName: inviteFirstName.trim() || 'there',
         inviteLink: generatedLink,
-        roleName: inviteRole === 'ADMIN' ? 'Admin' : selectedRoleObj?.name || inviteDesigTitle || 'Staff',
+        roleName: inviteRole === 'ADMIN' ? 'Administrator' : selectedRoleObj?.name || inviteDesigTitle || 'Staff',
       });
       setSentInvites((prev) => [...prev, { email: inviteEmail.trim(), inviteLink: generatedLink }]);
       setInviteEmail('');
@@ -892,17 +894,33 @@ function OnboardingJourneyContent() {
         workspaceName={orgName || status?.setupData?.profile?.name}
         initialStage={preStepperStage}
         initialIndustries={status?.industries || []}
-        initialOrgSize={status?.orgSize || orgSize || '0-10'}
+        initialOrgSize={status?.orgSize || orgSize || '26-50'}
         initialEnabledModules={status?.enabledModules || []}
         initialFeatureToggles={status?.moduleFeatureToggles || {}}
-        onEnterStepper={() => {
+        onEnterStepper={(updated, targetMode) => {
           setShowPreStepper(false);
-          router.replace('/app/onboarding?mode=stepper');
+          if (targetMode === 'control-centre') {
+            setShowControlCentre(true);
+            router.replace('/app/onboarding?mode=control-centre');
+          } else {
+            router.replace('/app/onboarding?mode=stepper');
+          }
           loadStatus(true);
         }}
         onSkipToDashboard={() => {
           router.push('/app/home');
         }}
+      />
+    );
+  }
+
+  // Organisation Control Centre View
+  if (showControlCentre) {
+    return (
+      <OrganisationControlCentre
+        workspaceName={orgName || status?.setupData?.profile?.name || 'Aarav Technologies'}
+        onGoToDashboard={() => router.push('/app/home')}
+        onBack={() => setShowControlCentre(false)}
       />
     );
   }
@@ -932,6 +950,15 @@ function OnboardingJourneyContent() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowControlCentre(true)}
+              className="text-xs gap-1.5 font-medium border-primary/30 text-primary hover:bg-primary/5"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Control Centre
+            </Button>
             <Button
               variant="ghost"
               size="sm"
@@ -1031,7 +1058,7 @@ function OnboardingJourneyContent() {
               {activeStep === 'holidays' && 'Add national or company public holidays to the workspace calendar.'}
               {activeStep === 'locations' && 'Register office locations (headquarters, branches, remote hubs).'}
               {activeStep === 'departments' && 'Create departments, functional teams, and workplace designations.'}
-              {activeStep === 'roles' && 'Owner and Admin are your system roles. Create and customize Staff Roles with independent module & scope permissions.'}
+              {activeStep === 'roles' && 'Owner and Administrator are your system roles. Create and customize Staff Roles with independent module & scope permissions.'}
               {activeStep === 'team_invite' && 'Invite team members via email/Gmail or copy your shareable workspace invite link.'}
             </CardDescription>
           </CardHeader>
@@ -1665,7 +1692,7 @@ function OnboardingJourneyContent() {
                       Platform System Roles (Fixed)
                     </h4>
                     <span className="text-[11px] text-muted-foreground">
-                      Only Owner &amp; Admin are platform roles
+                      Only Owner &amp; Administrator are platform roles
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1679,7 +1706,7 @@ function OnboardingJourneyContent() {
                     </div>
                     <div className="p-3 rounded-lg border border-amber-500/30 bg-card flex items-start gap-2.5">
                       <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 text-[10px]">
-                        Admin
+                        Administrator
                       </Badge>
                       <p className="text-[11px] text-muted-foreground">
                         Full workspace administration across modules, teams, roles, and settings.
@@ -1698,6 +1725,26 @@ function OnboardingJourneyContent() {
                       <p className="text-[11px] text-muted-foreground">
                         Grant independent module permissions and optional delegation (Team Lead can invite &amp; configure team permissions; HR Specialist can approve leave/directory org-wide).
                       </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setNewRolePerms([...ONBOARDING_PERM_OPTIONS])}
+                        className="text-[11px] h-7 px-2"
+                      >
+                        Select All
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setNewRolePerms([])}
+                        className="text-[11px] h-7 px-2"
+                      >
+                        Clear All
+                      </Button>
                     </div>
                   </div>
 
@@ -1974,7 +2021,7 @@ function OnboardingJourneyContent() {
                             {r.name} ({r.dataScope})
                           </option>
                         ))}
-                        <option value="sys:ADMIN">Admin (Platform Admin)</option>
+                        <option value="sys:ADMIN">Administrator (Platform Administrator)</option>
                       </select>
                     </div>
                     <div className="space-y-1">

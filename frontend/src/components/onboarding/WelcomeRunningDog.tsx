@@ -36,10 +36,10 @@ export function WelcomeRunningDog({
 
           <div className="space-y-2">
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-              {workspaceName ? `Setting up ${workspaceName}` : 'Welcome aboard!'}
+              Welcome to {BRANDING.name}!
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
-              Your Owner account & workspace foundation are ready. Next, we&apos;ll tailor modules, workflows, and starter permissions to match your organization.
+              Let&apos;s set up your workspace.
             </p>
           </div>
 

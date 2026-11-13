@@ -17,11 +17,14 @@ import {
   ArrowRight,
   Briefcase,
   Building2,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Code2,
+  Copy,
   GraduationCap,
   HardHat,
   Headset,
@@ -29,6 +32,7 @@ import {
   Landmark,
   Layers,
   Loader2,
+  Mail,
   Megaphone,
   Shield,
   ShoppingBag,
@@ -41,7 +45,8 @@ export type PreStepperStage =
   | 'welcome'
   | 'industries_size'
   | 'recommended_modules'
-  | 'org_structure_choice';
+  | 'org_structure_choice'
+  | 'appoint_administrator';
 
 interface PreStepperOnboardingProps {
   workspaceName?: string;
@@ -67,11 +72,60 @@ const INDUSTRY_ICON_MAP: Record<string, any> = {
   Briefcase,
 };
 
+// 4 Storyboard Categories from Screen 3
+const STORYBOARD_FEATURE_GROUPS = [
+  {
+    id: 'common',
+    title: 'Common Modules',
+    color: 'text-blue-600 bg-blue-500/10 border-blue-500/30',
+    icon: Building2,
+    items: [
+      { id: 'projects_tasks', label: 'Projects & Tasks', modKey: 'projects' },
+      { id: 'people_teams', label: 'People & Teams', modKey: 'people' },
+      { id: 'calendar', label: 'Calendar', modKey: 'calendar' },
+      { id: 'attendance', label: 'Attendance', modKey: 'attendance' },
+      { id: 'reports_analytics', label: 'Reports & Analytics', modKey: 'analytics' },
+    ],
+  },
+  {
+    id: 'software',
+    title: 'Software Development',
+    color: 'text-indigo-600 bg-indigo-500/10 border-indigo-500/30',
+    icon: Code2,
+    items: [
+      { id: 'sprint_planning', label: 'Sprint Planning', modKey: 'projects' },
+      { id: 'bug_tracking', label: 'Bug Tracking', modKey: 'quality' },
+      { id: 'backlog_management', label: 'Backlog Management', modKey: 'tasks' },
+    ],
+  },
+  {
+    id: 'marketing',
+    title: 'Marketing',
+    color: 'text-amber-600 bg-amber-500/10 border-amber-500/30',
+    icon: Megaphone,
+    items: [
+      { id: 'campaign_management', label: 'Campaign Management', modKey: 'projects' },
+      { id: 'marketing_workflows', label: 'Marketing Workflows', modKey: 'work_queue' },
+    ],
+  },
+  {
+    id: 'hr',
+    title: 'Human Resources',
+    color: 'text-emerald-600 bg-emerald-500/10 border-emerald-500/30',
+    icon: Users,
+    items: [
+      { id: 'recruitment', label: 'Recruitment', modKey: 'people' },
+      { id: 'employee_onboarding', label: 'Employee Onboarding', modKey: 'people' },
+      { id: 'leave_management', label: 'Leave Management', modKey: 'leave' },
+    ],
+  },
+];
+
 export function PreStepperOnboarding({
   workspaceName,
   initialStage = 'welcome',
   initialIndustries = [],
-  initialOrgSize = '0-10',
+  initialOrgSize = '26-50',
   initialEnabledModules = [],
   initialFeatureToggles = {},
   onEnterStepper,
@@ -81,18 +135,47 @@ export function PreStepperOnboarding({
   const [saving, setSaving] = useState(false);
   const [loadingRecs, setLoadingRecs] = useState(false);
 
-  // Stage 2: Industries & 8 Employee Brackets
+  // Screen 2: Organisation Details
+  const [orgName, setOrgName] = useState(workspaceName || 'Aarav Technologies');
+  const [orgLocation, setOrgLocation] = useState('India');
   const [selectedIndustries, setSelectedIndustries] = useState<string[]>(
-    initialIndustries.length > 0 ? initialIndustries : ['IT_SOFTWARE'],
+    initialIndustries.length > 0 ? initialIndustries : ['IT_SOFTWARE', 'MARKETING_AGENCY'],
   );
-  const [selectedOrgSize, setSelectedOrgSize] = useState<string>(initialOrgSize || '0-10');
+  const [selectedOrgSize, setSelectedOrgSize] = useState<string>(initialOrgSize || '26-50');
 
-  // Recommendations catalog hydrated from backend
+  // Screen 3: Recommended Features (all 4 categories pre-checked)
+  const [recommendedItemToggles, setRecommendedItemToggles] = useState<Record<string, boolean>>({
+    projects_tasks: true,
+    people_teams: true,
+    calendar: true,
+    attendance: true,
+    reports_analytics: true,
+    sprint_planning: true,
+    bug_tracking: true,
+    backlog_management: true,
+    campaign_management: true,
+    marketing_workflows: true,
+    recruitment: true,
+    employee_onboarding: true,
+    leave_management: true,
+  });
+
+  // Screen 5: Administrator appointment state
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPermissions, setAdminPermissions] = useState<'FULL' | 'DELEGATED'>('FULL');
+  const [sendingAdminInvite, setSendingAdminInvite] = useState(false);
+  const [adminInviteSuccess, setAdminInviteSuccess] = useState(false);
+  const [adminInviteLink, setAdminInviteLink] = useState('');
+
+  // Catalog hydration
   const [recommendations, setRecommendations] = useState<any>(null);
-  const [enabledModules, setEnabledModules] = useState<string[]>(initialEnabledModules);
+  const [enabledModules, setEnabledModules] = useState<string[]>(
+    initialEnabledModules.length > 0
+      ? initialEnabledModules
+      : ['projects', 'tasks', 'people', 'calendar', 'attendance', 'analytics', 'quality', 'work_queue', 'leave'],
+  );
   const [featureToggles, setFeatureToggles] = useState<Record<string, string[]>>(initialFeatureToggles);
   const [selectedStarterRoleKeys, setSelectedStarterRoleKeys] = useState<string[]>([]);
-  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
 
   const getHeaders = () => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
@@ -108,7 +191,7 @@ export function PreStepperOnboarding({
     setRecommendations(payload);
     if (applyDefaults || enabledModules.length === 0) {
       const recMods: string[] = Array.isArray(payload?.recommendedModules) ? payload.recommendedModules : [];
-      setEnabledModules(recMods);
+      if (recMods.length > 0) setEnabledModules(recMods);
       if (payload?.recommendedFeatureToggles && typeof payload.recommendedFeatureToggles === 'object') {
         setFeatureToggles(payload.recommendedFeatureToggles);
       }
@@ -137,7 +220,7 @@ export function PreStepperOnboarding({
         }
       }
     } catch {
-      // Network/CORS/cold-start fallback handled seamlessly below
+      // Offline / fallback handled below
     } finally {
       setLoadingRecs(false);
     }
@@ -164,54 +247,7 @@ export function PreStepperOnboarding({
       });
       const raw = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(raw?.message || 'Failed to save progress');
-      let updated = raw?.data !== undefined ? raw.data : raw;
-
-      // Compatibility fallback if API instance hasn't persisted recommended_modules fields yet
-      if (step === 'recommended_modules' && !Array.isArray(updated?.enabledModules) && Array.isArray(data?.enabledModules)) {
-        try {
-          await fetch(`${BRANDING.apiUrl}/workspaces/settings`, {
-            method: 'PATCH',
-            headers: getHeaders(),
-            body: JSON.stringify({
-              settings: {
-                enabledModules: data.enabledModules,
-                moduleFeatureToggles: data.moduleFeatureToggles || {},
-              },
-            }),
-          });
-          updated = {
-            ...(updated || {}),
-            enabledModules: data.enabledModules,
-            moduleFeatureToggles: data.moduleFeatureToggles || {},
-          };
-        } catch {}
-      }
-
-      // Keep cached workspace enabledModules aligned when changed
-      const syncedModules = Array.isArray(updated?.enabledModules)
-        ? updated.enabledModules
-        : step === 'recommended_modules' && Array.isArray(data?.enabledModules)
-        ? data.enabledModules
-        : null;
-      if (Array.isArray(syncedModules)) {
-        try {
-          const cached = localStorage.getItem('orvexa_cached_workspace');
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            parsed.workspace = {
-              ...(parsed.workspace || {}),
-              settings: {
-                ...(parsed.workspace?.settings || {}),
-                enabledModules: syncedModules,
-                moduleFeatureToggles: updated?.moduleFeatureToggles || data?.moduleFeatureToggles || {},
-              },
-            };
-            localStorage.setItem('orvexa_cached_workspace', JSON.stringify(parsed));
-            window.dispatchEvent(new CustomEvent('workspace-updated', { detail: { enabledModules: syncedModules } }));
-          }
-        } catch {}
-      }
-
+      const updated = raw?.data !== undefined ? raw.data : raw;
       return updated;
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save setup progress');
@@ -224,9 +260,7 @@ export function PreStepperOnboarding({
   const handleWelcomeContinue = async () => {
     try {
       await savePreStepperStep('welcome', { welcomeDone: true });
-    } catch {
-      // Allow forward navigation cleanly even if offline hiccup
-    }
+    } catch {}
     setStage('industries_size');
   };
 
@@ -237,41 +271,25 @@ export function PreStepperOnboarding({
     }
     try {
       await savePreStepperStep('industries_size', {
+        name: orgName,
         industries: selectedIndustries,
         orgSize: selectedOrgSize,
+        country: orgLocation,
       });
       await fetchRecommendations(selectedIndustries, selectedOrgSize, true);
       setStage('recommended_modules');
-    } catch {
-      // Handled via toast
-    }
+    } catch {}
   };
 
   const handleModulesContinue = async () => {
-    if (enabledModules.length === 0) {
-      toast.error('Keep at least one module enabled to proceed.');
-      return;
-    }
-
-    const chosenStarterRoles = starterRoleTemplates
-      .filter((t) => selectedStarterRoleKeys.includes(t.key))
-      .map((t) => ({
-        name: t.name,
-        description: t.description,
-        dataScope: t.dataScope,
-        permissionCodes: t.permissionCodes,
-      }));
-
     try {
       await savePreStepperStep('recommended_modules', {
         enabledModules,
         moduleFeatureToggles: featureToggles,
-        starterRoles: chosenStarterRoles,
+        recommendedFeatures: recommendedItemToggles,
       });
       setStage('org_structure_choice');
-    } catch {
-      // Handled via toast
-    }
+    } catch {}
   };
 
   const handleOrgChoice = async (choice: 'setup_now' | 'skip_later') => {
@@ -282,9 +300,7 @@ export function PreStepperOnboarding({
       } else {
         onSkipToDashboard(updated);
       }
-    } catch {
-      // Handled via toast
-    }
+    } catch {}
   };
 
   const toggleIndustry = (key: string) => {
@@ -293,67 +309,99 @@ export function PreStepperOnboarding({
     );
   };
 
-  const toggleModule = (modKey: string, modFeatures: any[]) => {
-    setEnabledModules((prev) => {
-      const exists = prev.includes(modKey);
-      if (exists) {
-        return prev.filter((k) => k !== modKey);
+  // Toggle single recommended feature item (Screen 3)
+  const toggleRecommendedItem = (itemId: string, modKey: string) => {
+    setRecommendedItemToggles((prev) => {
+      const next = !prev[itemId];
+      const updated = { ...prev, [itemId]: next };
+      if (next) {
+        setEnabledModules((mods) => (mods.includes(modKey) ? mods : [...mods, modKey]));
+      } else {
+        const hasOtherActive = STORYBOARD_FEATURE_GROUPS.some((g) =>
+          g.items.some((it) => it.id !== itemId && it.modKey === modKey && updated[it.id]),
+        );
+        if (!hasOtherActive) {
+          setEnabledModules((mods) => mods.filter((k) => k !== modKey));
+        }
       }
-      // Re-enable recommended feature toggles if currently empty
-      setFeatureToggles((ftPrev) => {
-        if (Array.isArray(ftPrev[modKey]) && ftPrev[modKey].length > 0) return ftPrev;
-        return {
-          ...ftPrev,
-          [modKey]: modFeatures.filter((f: any) => f.recommended !== false).map((f: any) => f.code),
-        };
-      });
-      return [...prev, modKey];
+      return updated;
     });
   };
 
-  const toggleFeatureCode = (modKey: string, code: string) => {
-    setFeatureToggles((prev) => {
-      const current = Array.isArray(prev[modKey]) ? prev[modKey] : [];
-      const next = current.includes(code)
-        ? current.filter((c) => c !== code)
-        : [...current, code];
-      return { ...prev, [modKey]: next };
-    });
-    if (!enabledModules.includes(modKey)) {
-      setEnabledModules((prev) => [...prev, modKey]);
+  const selectAllRecommendedItems = () => {
+    const allOn: Record<string, boolean> = {};
+    STORYBOARD_FEATURE_GROUPS.forEach((g) =>
+      g.items.forEach((it) => {
+        allOn[it.id] = true;
+      }),
+    );
+    setRecommendedItemToggles(allOn);
+    setEnabledModules(['projects', 'tasks', 'people', 'calendar', 'attendance', 'analytics', 'quality', 'work_queue', 'leave']);
+    toast.info('All recommended features enabled');
+  };
+
+  const clearAllRecommendedItems = () => {
+    const allOff: Record<string, boolean> = {};
+    STORYBOARD_FEATURE_GROUPS.forEach((g) =>
+      g.items.forEach((it) => {
+        allOff[it.id] = false;
+      }),
+    );
+    setRecommendedItemToggles(allOff);
+    setEnabledModules([]);
+    toast.info('All features unchecked');
+  };
+
+  // Screen 5: Send Administrator Invite
+  const handleSendAdminInvite = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!adminEmail.trim()) {
+      toast.error('Please enter the Administrator email address.');
+      return;
+    }
+    setSendingAdminInvite(true);
+    try {
+      const res = await fetch(`${BRANDING.apiUrl}/people/invite`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({
+          email: adminEmail.trim(),
+          accessRole: 'ADMIN',
+          firstName: 'Administrator',
+          lastName: '',
+          sendEmail: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || 'Failed to send administrator invitation');
+
+      const inviteLink =
+        data?.inviteLink ||
+        data?.data?.inviteLink ||
+        `${typeof window !== 'undefined' ? window.location.origin : ''}/accept-invitation?token=${data?.token || ''}`;
+      setAdminInviteLink(inviteLink);
+      setAdminInviteSuccess(true);
+      toast.success('Administrator invitation sent successfully!');
+
+      await savePreStepperStep('appoint_administrator', {
+        email: adminEmail.trim(),
+        permissions: adminPermissions,
+      });
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to appoint Administrator');
+    } finally {
+      setSendingAdminInvite(false);
     }
   };
-
-  const fallbackCatalogData = useMemo(
-    () => getLocalRecommendedSetup(selectedIndustries, selectedOrgSize),
-    [selectedIndustries, selectedOrgSize],
-  );
 
   const industriesCatalog = recommendations?.industriesCatalog || FALLBACK_INDUSTRIES;
   const orgSizeBrackets = recommendations?.orgSizeBrackets || FALLBACK_ORG_SIZE_BRACKETS;
-  const allModulesCatalog: any[] =
-    Array.isArray(recommendations?.allModulesCatalog) && recommendations.allModulesCatalog.length > 0
-      ? recommendations.allModulesCatalog
-      : fallbackCatalogData.allModulesCatalog;
-  const starterRoleTemplates: any[] =
-    Array.isArray(recommendations?.starterRoleTemplates) && recommendations.starterRoleTemplates.length > 0
-      ? recommendations.starterRoleTemplates
-      : fallbackCatalogData.starterRoleTemplates;
 
-  const groupedModules = useMemo(() => {
-    const groups: Record<string, any[]> = {};
-    for (const mod of allModulesCatalog) {
-      const cat = mod.category || 'Workspace Modules';
-      if (!groups[cat]) groups[cat] = [];
-      groups[cat].push(mod);
-    }
-    return groups;
-  }, [allModulesCatalog]);
-
+  // Screen 1: Welcome with Running Dog
   if (stage === 'welcome') {
     return (
       <WelcomeRunningDog
-        workspaceName={workspaceName}
+        workspaceName={orgName}
         onContinue={handleWelcomeContinue}
         saving={saving}
       />
@@ -363,11 +411,11 @@ export function PreStepperOnboarding({
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/[0.03] py-8 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-6">
-        {/* Clean Top Progress Indicator (Pre-Stepper — outside main stepper tabs) */}
+        {/* Top 4-Step Stepper Bar (1. Organisation -> 2. Features -> 3. Structure -> 4. Invite) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/80">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground font-black text-base shadow-xs">
-              {workspaceName?.charAt(0)?.toUpperCase() || 'O'}
+              {orgName?.charAt(0)?.toUpperCase() || 'O'}
             </div>
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-primary flex items-center gap-1.5">
@@ -375,58 +423,87 @@ export function PreStepperOnboarding({
                 <span>Tailored Workspace Setup</span>
               </div>
               <h1 className="text-lg font-bold text-foreground">
-                {workspaceName || BRANDING.name}
+                {orgName || workspaceName || BRANDING.name}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-2 sm:gap-4 text-xs font-medium">
             {[
-              { id: 'industries_size', label: '1. Industry & Team Size' },
-              { id: 'recommended_modules', label: '2. Modules & Roles' },
-              { id: 'org_structure_choice', label: '3. Org Structure' },
-            ].map((item, idx) => {
-              const active = stage === item.id;
-              const order = ['industries_size', 'recommended_modules', 'org_structure_choice'];
-              const done = order.indexOf(stage) > idx;
+              { id: 'industries_size', num: 1, label: 'Organisation' },
+              { id: 'recommended_modules', num: 2, label: 'Features' },
+              { id: 'org_structure_choice', num: 3, label: 'Structure' },
+              { id: 'invite', num: 4, label: 'Invite' },
+            ].map((stepItem, idx) => {
+              const order = ['industries_size', 'recommended_modules', 'org_structure_choice', 'appoint_administrator'];
+              const currentIdx = stage === 'appoint_administrator' ? 2 : order.indexOf(stage);
+              const isActive = (stage === 'appoint_administrator' && stepItem.id === 'org_structure_choice') || stage === stepItem.id;
+              const isDone = currentIdx > idx;
+
               return (
                 <div
-                  key={item.id}
-                  className={`px-2.5 py-1 rounded-full border font-medium transition-colors ${
-                    active
-                      ? 'border-primary bg-primary/10 text-primary font-semibold'
-                      : done
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                      : 'border-border/70 bg-muted/30 text-muted-foreground'
+                  key={stepItem.id}
+                  className={`flex items-center gap-1.5 transition-colors ${
+                    isActive
+                      ? 'text-primary font-bold'
+                      : isDone
+                      ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                      : 'text-muted-foreground'
                   }`}
                 >
-                  {done ? '✓ ' : ''}
-                  {item.label}
+                  <span
+                    className={`h-5 w-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                      isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : isDone
+                        ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {isDone ? '✓' : stepItem.num}
+                  </span>
+                  <span>{stepItem.label}</span>
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* PRE-STEPPER SCREEN 2: Industries Served & 8 Employee Count Options */}
+        {/* ============================================================ */}
+        {/* SCREEN 2: ORGANISATION DETAILS */}
+        {/* ============================================================ */}
         {stage === 'industries_size' && (
           <Card className="border-border shadow-md animate-in fade-in duration-200">
             <CardHeader className="border-b border-border/60 pb-4">
               <CardTitle className="text-xl font-bold text-foreground">
-                Tell us about your organization
+                Tell us about your organisation
               </CardTitle>
               <CardDescription className="text-xs text-muted-foreground">
-                Select one or more industries you serve and your current headcount. We&apos;ll pre-configure recommended modules and permissions next.
+                Set up your organisation name, the industries you serve, and team size.
               </CardDescription>
             </CardHeader>
 
-            <CardContent className="pt-6 space-y-7">
-              {/* Industries Multi-Select */}
+            <CardContent className="pt-6 space-y-6">
+              {/* Field 1: Organisation Name */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  Organisation Name
+                </label>
+                <input
+                  type="text"
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  placeholder="e.g. Aarav Technologies"
+                  className="w-full h-10 px-3 rounded-lg border border-input bg-background text-sm font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </div>
+
+              {/* Field 2: Industries Served */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                     <Building2 className="h-3.5 w-3.5 text-primary" />
-                    <span>What industries do you serve?</span>
+                    <span>Industries Served</span>
                   </label>
                   <span className="text-[11px] text-muted-foreground">
                     {selectedIndustries.length} selected (multi-select)
@@ -450,9 +527,7 @@ export function PreStepperOnboarding({
                       >
                         <div
                           className={`mt-0.5 p-2 rounded-lg shrink-0 ${
-                            selected
-                              ? 'bg-primary text-primary-foreground'
-                              : 'bg-muted text-muted-foreground'
+                            selected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
                           }`}
                         >
                           <IconComp className="h-4 w-4" />
@@ -462,9 +537,7 @@ export function PreStepperOnboarding({
                             <span className="text-xs sm:text-sm font-semibold text-foreground truncate">
                               {ind.label}
                             </span>
-                            {selected && (
-                              <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
-                            )}
+                            {selected && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
                           </div>
                           <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
                             {ind.description}
@@ -476,8 +549,8 @@ export function PreStepperOnboarding({
                 </div>
               </div>
 
-              {/* Number of Employees — Exact 8 Brackets ending with Above 1,000 */}
-              <div className="space-y-3 pt-4 border-t border-border/70">
+              {/* Field 3: Number of Employees (8 Brackets) */}
+              <div className="space-y-3 pt-3 border-t border-border/70">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                     <Users className="h-3.5 w-3.5 text-primary" />
@@ -511,6 +584,20 @@ export function PreStepperOnboarding({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Field 4: Location */}
+              <div className="space-y-1.5 pt-3 border-t border-border/70">
+                <label className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  Location
+                </label>
+                <input
+                  type="text"
+                  value={orgLocation}
+                  onChange={(e) => setOrgLocation(e.target.value)}
+                  placeholder="e.g. India"
+                  className="w-full h-10 px-3 rounded-lg border border-input bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
               </div>
             </CardContent>
 
@@ -548,201 +635,88 @@ export function PreStepperOnboarding({
           </Card>
         )}
 
-        {/* PRE-STEPPER SCREEN 3: Recommended Modules, Features & Starter Staff Roles */}
+        {/* ============================================================ */}
+        {/* SCREEN 3: RECOMMENDED FEATURES */}
+        {/* ============================================================ */}
         {stage === 'recommended_modules' && (
           <Card className="border-border shadow-md animate-in fade-in duration-200">
             <CardHeader className="border-b border-border/60 pb-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <CardTitle className="text-xl font-bold text-foreground flex items-center gap-2">
-                    <span>Recommended Modules &amp; Permissions</span>
-                    <Badge variant="secondary" className="text-[10px]">
-                      {enabledModules.length} enabled
-                    </Badge>
+                  <CardTitle className="text-xl font-bold text-foreground">
+                    Recommended for {orgName || 'Aarav Technologies'}
                   </CardTitle>
-                  <CardDescription className="text-xs text-muted-foreground mt-1">
-                    Recommended features are pre-checked for your organization. Check or uncheck any module or permission freely — access stays completely independent of your org chart.
+                  <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                    You can customise these anytime.
                   </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={selectAllRecommendedItems}
+                    className="text-xs"
+                  >
+                    Select All
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={clearAllRecommendedItems}
+                    className="text-xs"
+                  >
+                    Clear All
+                  </Button>
                 </div>
               </div>
             </CardHeader>
 
             <CardContent className="pt-6 space-y-6">
-              {loadingRecs && allModulesCatalog.length === 0 ? (
-                <div className="flex items-center justify-center py-12 text-muted-foreground gap-2 text-xs">
-                  <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                  <span>Loading tailored modules...</span>
-                </div>
-              ) : (
-                <>
-                  {Object.entries(groupedModules).map(([category, mods]) => (
-                    <div key={category} className="space-y-2.5">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        {category}
-                      </h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {mods.map((mod: any) => {
-                          const isChecked = enabledModules.includes(mod.key);
-                          const isExpanded = Boolean(expandedModules[mod.key]);
-                          const selectedFeatCodes = Array.isArray(featureToggles[mod.key])
-                            ? featureToggles[mod.key]
-                            : mod.features
-                                .filter((f: any) => f.recommended !== false)
-                                .map((f: any) => f.code);
-
-                          return (
-                            <div
-                              key={mod.key}
-                              className={`rounded-xl border transition-all ${
-                                isChecked
-                                  ? 'border-primary/45 bg-primary/[0.03]'
-                                  : 'border-border bg-card opacity-80'
-                              }`}
-                            >
-                              <div className="p-3.5 flex items-start gap-3">
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={() => toggleModule(mod.key, mod.features || [])}
-                                  className="mt-1 h-4 w-4 rounded border-input accent-primary cursor-pointer shrink-0"
-                                />
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                                      <span className="text-sm font-semibold text-foreground">
-                                        {mod.label}
-                                      </span>
-                                      {mod.recommended && (
-                                        <Badge
-                                          variant="outline"
-                                          className="text-[9px] px-1.5 py-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                        >
-                                          Recommended
-                                        </Badge>
-                                      )}
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedModules((prev) => ({
-                                          ...prev,
-                                          [mod.key]: !prev[mod.key],
-                                        }))
-                                      }
-                                      className="text-[11px] text-primary hover:underline flex items-center gap-0.5 shrink-0"
-                                    >
-                                      <span>Features ({selectedFeatCodes.length}/{mod.features?.length || 0})</span>
-                                      {isExpanded ? (
-                                        <ChevronUp className="h-3.5 w-3.5" />
-                                      ) : (
-                                        <ChevronDown className="h-3.5 w-3.5" />
-                                      )}
-                                    </button>
-                                  </div>
-                                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                                    {mod.description}
-                                  </p>
-                                </div>
-                              </div>
-
-                              {isExpanded && Array.isArray(mod.features) && mod.features.length > 0 && (
-                                <div className="px-4 pb-3.5 pt-2 border-t border-border/50 space-y-1.5 bg-background/60 rounded-b-xl">
-                                  {mod.features.map((feat: any) => {
-                                    const featActive = isChecked && selectedFeatCodes.includes(feat.code);
-                                    return (
-                                      <label
-                                        key={feat.code}
-                                        className="flex items-start gap-2.5 py-1 cursor-pointer select-none"
-                                      >
-                                        <input
-                                          type="checkbox"
-                                          checked={featActive}
-                                          onChange={() => toggleFeatureCode(mod.key, feat.code)}
-                                          className="mt-0.5 h-3.5 w-3.5 rounded border-input accent-primary cursor-pointer"
-                                        />
-                                        <div className="min-w-0">
-                                          <div className="text-xs font-medium text-foreground flex items-center gap-1.5">
-                                            <span>{feat.label}</span>
-                                            <span className="text-[10px] font-mono text-muted-foreground">
-                                              {feat.code}
-                                            </span>
-                                          </div>
-                                          <p className="text-[10px] text-muted-foreground">
-                                            {feat.description}
-                                          </p>
-                                        </div>
-                                      </label>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* Starter Staff Roles Preview & Opt-in */}
-                  {starterRoleTemplates.length > 0 && (
-                    <div className="pt-4 border-t border-border/80 space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                            <Shield className="h-3.5 w-3.5 text-primary" />
-                            <span>Recommended Starter Staff Roles</span>
-                          </h3>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
-                            Only <strong>Owner</strong> and <strong>Admin</strong> exist as system roles. Create customizable working roles below (you can adjust permissions anytime).
-                          </p>
+              {/* 4 Categorized Cards Matching the Storyboard */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {STORYBOARD_FEATURE_GROUPS.map((group) => {
+                  const IconComp = group.icon;
+                  return (
+                    <div
+                      key={group.id}
+                      className="p-4 rounded-xl border border-border/80 bg-card shadow-2xs space-y-3"
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className={`p-1.5 rounded-lg ${group.color}`}>
+                          <IconComp className="h-4 w-4" />
                         </div>
+                        <h3 className="text-sm font-bold text-foreground">{group.title}</h3>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {starterRoleTemplates.map((tpl: any) => {
-                          const active = selectedStarterRoleKeys.includes(tpl.key);
+                      <div className="space-y-2 pt-1">
+                        {group.items.map((item) => {
+                          const isChecked = Boolean(recommendedItemToggles[item.id]);
                           return (
                             <label
-                              key={tpl.key}
-                              className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                                active
-                                  ? 'border-primary/45 bg-primary/[0.04]'
-                                  : 'border-border bg-card opacity-75'
+                              key={item.id}
+                              className={`flex items-center gap-2.5 p-2 rounded-lg border text-xs cursor-pointer select-none transition-all ${
+                                isChecked
+                                  ? 'border-primary/40 bg-primary/[0.04]'
+                                  : 'border-border bg-muted/20 opacity-70 hover:opacity-100'
                               }`}
                             >
                               <input
                                 type="checkbox"
-                                checked={active}
-                                onChange={() =>
-                                  setSelectedStarterRoleKeys((prev) =>
-                                    prev.includes(tpl.key)
-                                      ? prev.filter((k) => k !== tpl.key)
-                                      : [...prev, tpl.key],
-                                  )
-                                }
-                                className="mt-1 h-4 w-4 rounded border-input accent-primary cursor-pointer shrink-0"
+                                checked={isChecked}
+                                onChange={() => toggleRecommendedItem(item.id, item.modKey)}
+                                className="h-4 w-4 rounded border-input accent-primary cursor-pointer shrink-0"
                               />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <span className="text-xs font-bold text-foreground">
-                                    {tpl.name}
-                                  </span>
-                                  <Badge variant="outline" className="text-[9px] font-mono">
-                                    Scope: {tpl.dataScope}
-                                  </Badge>
-                                </div>
-                                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
-                                  {tpl.description}
-                                </p>
-                              </div>
+                              <span className="font-medium text-foreground">{item.label}</span>
                             </label>
                           );
                         })}
                       </div>
                     </div>
-                  )}
-                </>
-              )}
+                  );
+                })}
+              </div>
             </CardContent>
 
             <CardFooter className="border-t border-border/60 pt-4 flex items-center justify-between">
@@ -766,7 +740,7 @@ export function PreStepperOnboarding({
                 {saving ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving Modules...
+                    Saving...
                   </>
                 ) : (
                   <>
@@ -779,85 +753,225 @@ export function PreStepperOnboarding({
           </Card>
         )}
 
-        {/* PRE-STEPPER SCREEN 4: Set up Org Structure Now OR Skip for Later */}
+        {/* ============================================================ */}
+        {/* SCREEN 4: ORGANISATION SETUP */}
+        {/* ============================================================ */}
         {stage === 'org_structure_choice' && (
           <Card className="border-border shadow-md animate-in fade-in duration-200">
-            <CardHeader className="text-center space-y-2 pb-4 border-b border-border/60">
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-6 w-6" />
+            <CardContent className="pt-12 pb-10 px-6 text-center space-y-6 max-w-lg mx-auto">
+              {/* Big green circle with checkmark */}
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg">
+                <Check className="h-9 w-9 stroke-[3]" />
               </div>
-              <CardTitle className="text-xl font-bold text-foreground">
-                Your Modules &amp; Starter Permissions are Ready!
-              </CardTitle>
-              <CardDescription className="text-xs sm:text-sm text-muted-foreground max-w-lg mx-auto">
-                Would you like to set up your organization structure (work schedules, locations, departments, custom staff roles, and Gmail/link invitations) now, or jump straight into your workspace and configure it later?
-              </CardDescription>
-            </CardHeader>
 
-            <CardContent className="pt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="flex flex-col justify-between p-5 rounded-xl border-2 border-primary/50 bg-primary/[0.04] space-y-4">
-                <div className="space-y-2">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-wider">
-                    Recommended
-                  </div>
-                  <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-primary" />
-                    <span>Set up Org Structure Now</span>
-                  </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Walk through the clean step-by-step setup: Work Schedule, Holidays, Office Locations, Departments &amp; Teams, Staff Roles &amp; Permissions, and Invite Team Members via Gmail or shareable invite link.
-                  </p>
-                </div>
+              <div className="space-y-2">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground tracking-tight">
+                  Would you like to configure your organisation structure now?
+                </h2>
+                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                  You can set it up yourself or assign an Administrator.
+                </p>
+              </div>
+
+              {/* 3 action buttons: Administrator is DEFAULT, Set Up Now, Skip for Later */}
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
+                {/* DEFAULT / PRIMARY action */}
                 <Button
                   type="button"
-                  size="default"
+                  size="lg"
+                  onClick={() => setStage('appoint_administrator')}
+                  className="w-full sm:w-auto font-bold bg-primary text-primary-foreground hover:bg-primary/90 px-6 shadow-md ring-2 ring-primary/20"
+                >
+                  Appoint an Administrator
+                </Button>
+
+                {/* Secondary action */}
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
                   disabled={saving}
                   onClick={() => handleOrgChoice('setup_now')}
-                  className="w-full font-semibold gap-2"
+                  className="w-full sm:w-auto font-semibold border-border hover:bg-muted/50 px-6"
                 >
-                  <span>Start Organization Setup</span>
-                  <ArrowRight className="h-4 w-4" />
+                  Set Up Now
                 </Button>
               </div>
 
-              <div className="flex flex-col justify-between p-5 rounded-xl border border-border bg-card space-y-4">
-                <div className="space-y-2">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-semibold uppercase tracking-wider">
-                    Flexible
-                  </div>
-                  <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-muted-foreground" />
-                    <span>Skip for Later</span>
-                  </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Go straight to your workspace dashboard now. You can open Settings → Roles, Departments, or Setup Wizard anytime whenever your team grows.
-                  </p>
-                </div>
+              {/* Skip for later (kept as requested) */}
+              <div className="pt-2">
                 <Button
                   type="button"
-                  variant="outline"
-                  size="default"
+                  variant="ghost"
+                  size="sm"
                   disabled={saving}
                   onClick={() => handleOrgChoice('skip_later')}
-                  className="w-full font-semibold"
+                  className="text-xs text-muted-foreground hover:text-foreground"
                 >
-                  Skip for Later &amp; Open Workspace
+                  Skip for Later
                 </Button>
               </div>
             </CardContent>
+          </Card>
+        )}
 
-            <CardFooter className="border-t border-border/60 pt-4 flex items-center justify-between">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setStage('recommended_modules')}
-                className="text-xs gap-1.5 text-muted-foreground"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to Modules
-              </Button>
-            </CardFooter>
+        {/* ============================================================ */}
+        {/* SCREEN 5: APPOINT AN ADMINISTRATOR */}
+        {/* ============================================================ */}
+        {stage === 'appoint_administrator' && (
+          <Card className="border-border shadow-md animate-in fade-in duration-200">
+            <CardHeader className="text-center space-y-2 pb-4 border-b border-border/60">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-600 shadow-xs">
+                <Shield className="h-7 w-7 text-primary" />
+              </div>
+              <CardTitle className="text-xl font-bold text-foreground">
+                Appoint an Administrator
+              </CardTitle>
+              <CardDescription className="text-xs text-muted-foreground max-w-md mx-auto">
+                Invite someone to manage your organisation structure and team setup.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="pt-6 pb-6 px-6 sm:px-10 space-y-5 max-w-xl mx-auto">
+              {!adminInviteSuccess ? (
+                <form onSubmit={handleSendAdminInvite} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                      <Mail className="h-3.5 w-3.5 text-primary" />
+                      <span>Administrator Email Address</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={adminEmail}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      placeholder="admin@aaravtech.com"
+                      className="w-full h-10 px-3 rounded-lg border border-input bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                      <span>Assign Permissions</span>
+                      <span className="text-[11px] text-muted-foreground">Control access</span>
+                    </label>
+                    <select
+                      value={adminPermissions}
+                      onChange={(e: any) => setAdminPermissions(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg border border-input bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="FULL">Full Access — Manage structure, teams, modules, permissions &amp; invitations</option>
+                      <option value="DELEGATED">Delegated Access — Custom administrative permissions</option>
+                    </select>
+                  </div>
+
+                  <div className="pt-4 border-t border-border/60 flex items-center justify-between">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setStage('org_structure_choice')}
+                      className="text-xs gap-1.5 text-muted-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Back
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="default"
+                      disabled={sendingAdminInvite || !adminEmail.trim()}
+                      className="font-semibold gap-2 px-6"
+                    >
+                      {sendingAdminInvite ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Sending Invitation...
+                        </>
+                      ) : (
+                        <>
+                          Send Invitation
+                          <ArrowRight className="h-4 w-4" />
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-5 animate-in fade-in">
+                  <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2">
+                    <div className="flex items-center justify-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-sm">
+                      <CheckCircle2 className="h-5 w-5" />
+                      <span>Invitation Sent to {adminEmail}!</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Your Administrator has been appointed with authority to configure departments, teams, roles, and enabled capabilities.
+                    </p>
+                  </div>
+
+                  {adminInviteLink && (
+                    <div className="space-y-2">
+                      <span className="text-xs font-semibold text-foreground">Shareable Administrator Link</span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={adminInviteLink}
+                          className="flex-1 h-9 px-3 text-xs rounded-lg border border-input bg-muted/40 font-mono text-muted-foreground"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(adminInviteLink);
+                            toast.success('Administrator link copied to clipboard!');
+                          }}
+                          className="gap-1.5 text-xs"
+                        >
+                          <Copy className="h-3.5 w-3.5" /> Copy
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pt-4 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(adminEmail)}&su=${encodeURIComponent('Invitation to join as Administrator')}&body=${encodeURIComponent(`You have been appointed as Administrator for ${orgName || 'ORVEXA'}.\n\nAccept your invitation here:\n${adminInviteLink}`)}`;
+                        window.open(gmailUrl, '_blank');
+                      }}
+                      className="w-full sm:w-auto text-xs gap-1.5"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-red-500" />
+                      Compose in Gmail
+                    </Button>
+
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onSkipToDashboard()}
+                        className="flex-1 sm:flex-initial text-xs"
+                      >
+                        Go to Dashboard
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => onEnterStepper()}
+                        className="flex-1 sm:flex-initial font-semibold text-xs gap-1.5"
+                      >
+                        Continue Setup <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </CardContent>
           </Card>
         )}
       </div>
