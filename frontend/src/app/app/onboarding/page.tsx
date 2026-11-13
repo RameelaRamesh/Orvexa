@@ -897,7 +897,7 @@ function OnboardingJourneyContent() {
         initialOrgSize={status?.orgSize || orgSize || '26-50'}
         initialEnabledModules={status?.enabledModules || []}
         initialFeatureToggles={status?.moduleFeatureToggles || {}}
-        onEnterStepper={(updated, targetMode) => {
+        onEnterStepper={(updated?: any, targetMode?: string) => {
           setShowPreStepper(false);
           if (targetMode === 'control-centre') {
             setShowControlCentre(true);

@@ -38,6 +38,8 @@ import {
   PanelRight,
   Globe,
   CalendarOff,
+  ArrowUpDown,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -148,6 +150,13 @@ export default function UnifiedCalendarPage() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('ALL');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('ALL');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<'ALL' | 'ACTIVE' | 'IN_PROGRESS' | 'COMPLETED'>('ALL');
+
+  // Sorting
+  const [sortBy, setSortBy] = useState<'date_asc' | 'date_desc' | 'priority' | 'updated'>('date_asc');
+  const [isSortOpen, setIsSortOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const sortRef = useRef<HTMLDivElement>(null);
 
   // Modals & Panels
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -171,6 +180,28 @@ export default function UnifiedCalendarPage() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isDatePickerOpen]);
+
+  useEffect(() => {
+    if (!isFilterOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
+        setIsFilterOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isFilterOpen]);
+
+  useEffect(() => {
+    if (!isSortOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (sortRef.current && !sortRef.current.contains(e.target as Node)) {
+        setIsSortOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isSortOpen]);
 
   // Drag-to-resize side screen width (defaults to current size 384px)
   const DEFAULT_PANEL_WIDTH = 384;
@@ -1109,6 +1140,8 @@ export default function UnifiedCalendarPage() {
     if (viewMode === 'month') {
       const nextMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
       setCurrentDate(nextMonth);
+      const targetDay = Math.min(selectedDate.getDate(), new Date(nextMonth.getFullYear(), nextMonth.getMonth() + 1, 0).getDate());
+      setSelectedDate(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), targetDay));
     } else if (viewMode === 'week') {
       const nextD = new Date(selectedDate);
       nextD.setDate(nextD.getDate() - 7);
@@ -1126,6 +1159,8 @@ export default function UnifiedCalendarPage() {
     if (viewMode === 'month') {
       const nextMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1);
       setCurrentDate(nextMonth);
+      const targetDay = Math.min(selectedDate.getDate(), new Date(nextMonth.getFullYear(), nextMonth.getMonth() + 1, 0).getDate());
+      setSelectedDate(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), targetDay));
     } else if (viewMode === 'week') {
       const nextD = new Date(selectedDate);
       nextD.setDate(nextD.getDate() + 7);
@@ -1164,7 +1199,80 @@ export default function UnifiedCalendarPage() {
     );
   };
 
-  // Group events by day string (YYYY-MM-DD) with Multi-Day Task Continuity
+  // Sort Helper for Events
+  const sortEventItems = (items: CalendarEvent[]) => {
+    if (!items || items.length === 0) return items;
+    const sorted = [...items];
+    if (sortBy === 'date_asc') {
+      return sorted.sort((a, b) => new Date(a.startDate || 0).getTime() - new Date(b.startDate || 0).getTime());
+    }
+    if (sortBy === 'date_desc') {
+      return sorted.sort((a, b) => new Date(b.startDate || 0).getTime() - new Date(a.startDate || 0).getTime());
+    }
+    if (sortBy === 'priority') {
+      const pWeights: Record<string, number> = { URGENT: 4, CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+      return sorted.sort((a, b) => {
+        const pA = pWeights[(a.details?.priority || '').toUpperCase()] || 0;
+        const pB = pWeights[(b.details?.priority || '').toUpperCase()] || 0;
+        if (pA !== pB) return pB - pA;
+        return new Date(a.startDate || 0).getTime() - new Date(b.startDate || 0).getTime();
+      });
+    }
+    if (sortBy === 'updated') {
+      return sorted.sort((a, b) => {
+        const uA = new Date(a.details?.updatedAt || a.startDate || 0).getTime();
+        const uB = new Date(b.details?.updatedAt || b.startDate || 0).getTime();
+        return uB - uA;
+      });
+    }
+    return sorted;
+  };
+
+  // Formatted date string for toolbar header based on viewMode
+  const formattedToolbarDate = useMemo(() => {
+    if (viewMode === 'month') {
+      return `${currentDate.toLocaleString('default', { month: 'long' })} ${currentDate.getFullYear()}`;
+    }
+    if (viewMode === 'week') {
+      const startOfWeek = new Date(selectedDate);
+      startOfWeek.setDate(selectedDate.getDate() - selectedDate.getDay());
+      const endOfWeek = new Date(startOfWeek);
+      endOfWeek.setDate(startOfWeek.getDate() + 6);
+
+      const startMonth = startOfWeek.toLocaleString('default', { month: 'short' });
+      const endMonth = endOfWeek.toLocaleString('default', { month: 'short' });
+      const startYear = startOfWeek.getFullYear();
+      const endYear = endOfWeek.getFullYear();
+
+      if (startYear !== endYear) {
+        return `${startMonth} ${startOfWeek.getDate()}, ${startYear} – ${endMonth} ${endOfWeek.getDate()}, ${endYear}`;
+      }
+      if (startMonth !== endMonth) {
+        return `${startMonth} ${startOfWeek.getDate()} – ${endMonth} ${endOfWeek.getDate()}, ${startYear}`;
+      }
+      return `${startMonth} ${startOfWeek.getDate()} – ${endOfWeek.getDate()}, ${startYear}`;
+    }
+    // Day view
+    return selectedDate.toLocaleDateString('default', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }, [viewMode, currentDate, selectedDate]);
+
+  // Active filter count for badge indicator
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedScope !== 'MY_SCHEDULE') count++;
+    if (selectedTypeFilter !== 'ALL') count++;
+    if (selectedDeptFilter !== 'ALL') count++;
+    if (selectedStatusFilter !== 'ALL') count++;
+    if (selectedMemberIds.length > 0) count++;
+    return count;
+  }, [selectedScope, selectedTypeFilter, selectedDeptFilter, selectedStatusFilter, selectedMemberIds]);
+
+  // Group events by day string (YYYY-MM-DD) with Multi-Day Task Continuity, Status Filtering, and Sorting
   const eventsByDay = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};
 
@@ -1200,6 +1308,26 @@ export default function UnifiedCalendarPage() {
     for (const evt of events) {
       if (!evt.startDate) continue;
       if (evt.title === 'vtbhyvjhgfd' || evt.title?.toLowerCase().includes('vtbhyvjhgfd')) continue;
+
+      // Status Filter logic
+      if (selectedStatusFilter !== 'ALL') {
+        const s = (evt.status || '').toUpperCase();
+        if (selectedStatusFilter === 'ACTIVE') {
+          if (evt.layer !== 'HOLIDAYS' && evt.type !== 'HOLIDAY') {
+            if (s === 'COMPLETED' || s === 'DONE' || s === 'CANCELLED' || s === 'REJECTED') {
+              continue;
+            }
+          }
+        } else if (selectedStatusFilter === 'IN_PROGRESS') {
+          if (s !== 'IN_PROGRESS' && s !== 'ACTIVE') {
+            continue;
+          }
+        } else if (selectedStatusFilter === 'COMPLETED') {
+          if (s !== 'COMPLETED' && s !== 'DONE') {
+            continue;
+          }
+        }
+      }
 
       const isMeeting = evt.layer === 'MEETINGS' || evt.type === 'MEETING';
       const isHoliday = evt.layer === 'HOLIDAYS' || evt.type === 'HOLIDAY';
@@ -1283,8 +1411,13 @@ export default function UnifiedCalendarPage() {
       }
     }
 
+    // Sort items for each day based on current sortBy state
+    for (const curKey in map) {
+      map[curKey] = sortEventItems(map[curKey]);
+    }
+
     return map;
-  }, [events]);
+  }, [events, selectedStatusFilter, sortBy]);
 
   // Events for Selected Date (for the Right Panel)
   const selectedDayKey = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}-${String(selectedDate.getDate()).padStart(2, '0')}`;
@@ -1871,118 +2004,525 @@ export default function UnifiedCalendarPage() {
   return (
     <div className="min-h-screen bg-[#fafbfc] text-slate-800 flex flex-col font-sans relative">
       {/* =========================================================================
-          TOP HEADER SECTION (Clean, Minimal SaaS Design)
+          CALENDAR TOOLBAR (Streamlined, Minimal SaaS Design)
          ========================================================================= */}
-      <div className="bg-white border-b border-slate-200/80 px-6 py-2.5 shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Legend Pills */}
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50/70 text-blue-700 border border-blue-100">
-                <span className="w-2 h-2 rounded-full bg-blue-600 inline-block" />
-                Meetings
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50/70 text-emerald-700 border border-emerald-100">
-                <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block" />
-                Holidays
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50/70 text-amber-700 border border-amber-100">
-                <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
-                Leave
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50/70 text-purple-700 border border-purple-100">
-                <span className="w-2 h-2 rounded-full bg-purple-600 inline-block" />
-                Tasks
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                <span className="w-2 h-2 rounded-full bg-slate-500 inline-block" />
-                Shifts
-              </div>
+      <div className="bg-white border-b border-slate-200/90 px-6 py-3 shadow-2xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          
+          {/* LEFT: Today, Navigation (< >), Date Title & Date-Picker Popover */}
+          <div className="flex items-center gap-3">
+            {/* Today Button */}
+            <button
+              onClick={handleGoToToday}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/80 shadow-2xs transition-colors cursor-pointer"
+              title="Return to today's date"
+            >
+              Today
+            </button>
+
+            {/* Prev / Next Chevrons */}
+            <div className="flex items-center gap-0.5 bg-slate-100/80 p-0.5 rounded-lg border border-slate-200/80">
+              <button
+                onClick={handlePrevMonth}
+                className="p-1 hover:bg-white hover:shadow-2xs rounded-md transition-all text-slate-600 hover:text-slate-900 cursor-pointer"
+                title={viewMode === 'month' ? 'Previous Month' : viewMode === 'week' ? 'Previous Week' : 'Previous Day'}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                onClick={handleNextMonth}
+                className="p-1 hover:bg-white hover:shadow-2xs rounded-md transition-all text-slate-600 hover:text-slate-900 cursor-pointer"
+                title={viewMode === 'month' ? 'Next Month' : viewMode === 'week' ? 'Next Week' : 'Next Day'}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Dynamic Date Title with Interactive Date Picker Popover */}
+            <div ref={datePickerRef} className="relative flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setPickerMonth(new Date(selectedDate));
+                  setIsDatePickerOpen((prev) => !prev);
+                }}
+                className="flex items-center gap-2 group cursor-pointer text-left py-0.5"
+                title="Click to jump to a specific date"
+              >
+                <div className="p-1.5 text-slate-600 group-hover:text-blue-600 group-hover:bg-blue-50 rounded-lg transition-colors border border-slate-200 bg-white shadow-2xs flex items-center justify-center">
+                  <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />
+                </div>
+                <span className="text-base md:text-lg font-bold text-slate-800 tracking-tight group-hover:text-blue-600 transition-colors">
+                  {formattedToolbarDate}
+                </span>
+              </button>
+
+              {/* Date Navigation Picker Popover */}
+              {isDatePickerOpen && (
+                <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 z-40 animate-in fade-in zoom-in-95 duration-150">
+                  {/* Popover Month Navigation Header */}
+                  <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
+                    <button
+                      onClick={() => setPickerMonth(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth() - 1, 1))}
+                      className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors cursor-pointer"
+                      title="Previous Month"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+
+                    <span className="text-xs font-bold text-slate-800">
+                      {pickerMonth.toLocaleString('default', { month: 'long' })} {pickerMonth.getFullYear()}
+                    </span>
+
+                    <button
+                      onClick={() => setPickerMonth(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth() + 1, 1))}
+                      className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors cursor-pointer"
+                      title="Next Month"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Day-of-week header */}
+                  <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400 mb-1">
+                    <div>Su</div>
+                    <div>Mo</div>
+                    <div>Tu</div>
+                    <div>We</div>
+                    <div>Th</div>
+                    <div>Fr</div>
+                    <div>Sa</div>
+                  </div>
+
+                  {/* Days Grid */}
+                  <div className="grid grid-cols-7 gap-1 text-center text-xs">
+                    {(() => {
+                      const pYear = pickerMonth.getFullYear();
+                      const pMonth = pickerMonth.getMonth();
+                      const pFirstDay = new Date(pYear, pMonth, 1).getDay();
+                      const pDaysInMonth = new Date(pYear, pMonth + 1, 0).getDate();
+                      const pDaysInPrevMonth = new Date(pYear, pMonth, 0).getDate();
+                      const cells = [];
+
+                      // Trailing days of previous month
+                      for (let i = 0; i < pFirstDay; i++) {
+                        const dNum = pDaysInPrevMonth - pFirstDay + i + 1;
+                        const dDate = new Date(pYear, pMonth - 1, dNum);
+                        cells.push(
+                          <button
+                            key={`prev-${i}`}
+                            onClick={() => {
+                              setSelectedDate(dDate);
+                              setCurrentDate(new Date(dDate.getFullYear(), dDate.getMonth(), 1));
+                              setIsDatePickerOpen(false);
+                              if (!isRightPanelOpen) setIsRightPanelOpen(true);
+                            }}
+                            className="h-7 w-7 mx-auto rounded-lg text-slate-300 hover:bg-slate-50 flex items-center justify-center text-[11px] cursor-pointer"
+                          >
+                            {dNum}
+                          </button>
+                        );
+                      }
+
+                      // Days of current month
+                      for (let d = 1; d <= pDaysInMonth; d++) {
+                        const dDate = new Date(pYear, pMonth, d);
+                        const isSel = isSameDay(dDate, selectedDate);
+                        const isToday = isSameDay(dDate, new Date());
+
+                        cells.push(
+                          <button
+                            key={`curr-${d}`}
+                            onClick={() => {
+                              setSelectedDate(dDate);
+                              setCurrentDate(new Date(dDate.getFullYear(), dDate.getMonth(), 1));
+                              setIsDatePickerOpen(false);
+                              if (!isRightPanelOpen) setIsRightPanelOpen(true);
+                            }}
+                            className={`h-7 w-7 mx-auto rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer font-medium ${
+                              isSel
+                                ? 'bg-blue-600 text-white font-bold shadow-xs'
+                                : isToday
+                                ? 'text-blue-600 font-bold bg-blue-50 border border-blue-200'
+                                : 'text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {d}
+                          </button>
+                        );
+                      }
+
+                      // Fill remaining cells for grid balance
+                      const totalCells = cells.length;
+                      const remaining = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+                      for (let nextD = 1; nextD <= remaining; nextD++) {
+                        const dDate = new Date(pYear, pMonth + 1, nextD);
+                        cells.push(
+                          <button
+                            key={`next-${nextD}`}
+                            onClick={() => {
+                              setSelectedDate(dDate);
+                              setCurrentDate(new Date(dDate.getFullYear(), dDate.getMonth(), 1));
+                              setIsDatePickerOpen(false);
+                              if (!isRightPanelOpen) setIsRightPanelOpen(true);
+                            }}
+                            className="h-7 w-7 mx-auto rounded-lg text-slate-300 hover:bg-slate-50 flex items-center justify-center text-[11px] cursor-pointer"
+                          >
+                            {nextD}
+                          </button>
+                        );
+                      }
+
+                      return cells;
+                    })()}
+                  </div>
+
+                  {/* Popover Footer: Quick Today Jump & Native Date Input */}
+                  <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-100">
+                    <button
+                      onClick={() => {
+                        const today = new Date();
+                        setSelectedDate(today);
+                        setCurrentDate(new Date(today.getFullYear(), today.getMonth(), 1));
+                        setPickerMonth(today);
+                        setIsDatePickerOpen(false);
+                        if (!isRightPanelOpen) setIsRightPanelOpen(true);
+                      }}
+                      className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Go to Today
+                    </button>
+
+                    <input
+                      type="date"
+                      value={`${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}-${String(selectedDate.getDate()).padStart(2, '0')}`}
+                      onChange={(e) => {
+                        if (!e.target.value) return;
+                        const [y, m, d] = e.target.value.split('-').map(Number);
+                        const chosen = new Date(y, m - 1, d);
+                        setSelectedDate(chosen);
+                        setCurrentDate(new Date(y, m - 1, 1));
+                        setPickerMonth(chosen);
+                        setIsDatePickerOpen(false);
+                        if (!isRightPanelOpen) setIsRightPanelOpen(true);
+                      }}
+                      className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-1.5 py-0.5 cursor-pointer focus:outline-none"
+                      title="Select date manually"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Header Controls: Search, Filter, Details Panel Toggle, View Mode */}
-          <div className="flex items-center gap-2.5 self-start md:self-auto">
-            {/* Search Button / Input */}
+          {/* CENTER: Segmented View Control (Month | Week | Day) */}
+          <div className="flex items-center justify-center">
+            <div className="inline-flex p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 shadow-2xs">
+              <button
+                onClick={() => {
+                  setViewMode('month');
+                  setCurrentDate(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
+                }}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  viewMode === 'month'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Month
+              </button>
+              <button
+                onClick={() => setViewMode('week')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  viewMode === 'week'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Week
+              </button>
+              <button
+                onClick={() => setViewMode('day')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  viewMode === 'day'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Day
+              </button>
+            </div>
+          </div>
+
+          {/* RIGHT: Search, Filter, Sort, Holidays & Festivals, New Meeting, Details Panel Toggle */}
+          <div className="flex items-center gap-2 flex-wrap self-start lg:self-auto">
+            {/* Search Input / Icon Button */}
             <div className="relative">
               {isSearchOpen ? (
-                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-                  <Search className="w-4 h-4 text-slate-400" />
+                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                  <Search className="w-3.5 h-3.5 text-slate-400" />
                   <input
                     type="text"
                     placeholder="Search events, tasks..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && fetchEvents()}
-                    className="w-44 text-xs bg-transparent focus:outline-none text-slate-800"
+                    className="w-40 text-xs bg-transparent focus:outline-none text-slate-800"
                     autoFocus
                   />
-                  <button onClick={() => { setSearchQuery(''); setIsSearchOpen(false); fetchEvents(); }} className="text-slate-400 hover:text-slate-600">
+                  <button
+                    onClick={() => {
+                      setSearchQuery('');
+                      setIsSearchOpen(false);
+                      fetchEvents();
+                    }}
+                    className="text-slate-400 hover:text-slate-600"
+                  >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
                 <button
                   onClick={() => setIsSearchOpen(true)}
-                  className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
+                  className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg border border-slate-200 bg-white transition-colors cursor-pointer"
                   title="Search Events"
                 >
-                  <Search className="w-4 h-4" />
+                  <Search className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            {/* Filter Button */}
-            <div className="relative">
+            {/* Filter Button & Popover */}
+            <div ref={filterRef} className="relative">
               <button
-                onClick={() => setIsFilterOpen(!isFilterOpen)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                  selectedTypeFilter !== 'ALL' || selectedDeptFilter !== 'ALL'
-                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                onClick={() => {
+                  setIsFilterOpen(!isFilterOpen);
+                  setIsSortOpen(false);
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
+                  activeFilterCount > 0
+                    ? 'bg-blue-50 border-blue-200 text-blue-700 shadow-2xs'
                     : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
+                title="Filter events by scope, category, status, and department"
               >
-                <Filter className="w-3.5 h-3.5" />
-                Filter
-                {(selectedTypeFilter !== 'ALL' || selectedDeptFilter !== 'ALL') && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                <Filter className="w-3.5 h-3.5 text-slate-500" />
+                <span>Filter</span>
+                {activeFilterCount > 0 && (
+                  <span className="w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center">
+                    {activeFilterCount}
+                  </span>
                 )}
               </button>
 
-              {/* Filter Dropdown Popover */}
+              {/* Compact Filter Popover Dropdown */}
               {isFilterOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-30">
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-                    <span className="text-xs font-semibold text-slate-700">Filter Calendar</span>
-                    <button onClick={() => setIsFilterOpen(false)} className="text-slate-400 hover:text-slate-600">
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl p-4 z-40 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-100">
+                    <div className="flex items-center gap-1.5">
+                      <Filter className="w-4 h-4 text-blue-600" />
+                      <span className="text-xs font-bold text-slate-800">Filter Calendar</span>
+                      {activeFilterCount > 0 && (
+                        <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-semibold">
+                          {activeFilterCount} active
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {activeFilterCount > 0 && (
+                        <button
+                          onClick={() => {
+                            setSelectedScope('MY_SCHEDULE');
+                            setSelectedTypeFilter('ALL');
+                            setSelectedStatusFilter('ALL');
+                            setSelectedDeptFilter('ALL');
+                            setSelectedMemberIds([]);
+                          }}
+                          className="text-[11px] text-blue-600 hover:underline font-medium cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button onClick={() => setIsFilterOpen(false)} className="text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="space-y-3.5 text-xs max-h-[75vh] overflow-y-auto pr-1">
+                    {/* Filter 1: Schedule Scope (Permission-Aware) */}
                     <div>
-                      <label className="text-[11px] font-medium text-slate-500 block mb-1">Event Category</label>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1.5">
+                        Schedule Scope
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          onClick={() => setSelectedScope('MY_SCHEDULE')}
+                          className={`px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-1.5 cursor-pointer ${
+                            selectedScope === 'MY_SCHEDULE'
+                              ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <User className="w-3 h-3 shrink-0" />
+                          <span className="truncate">My Calendar</span>
+                        </button>
+
+                        {canViewTeam && (
+                          <button
+                            onClick={() => setSelectedScope('MY_TEAM')}
+                            className={`px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-1.5 cursor-pointer ${
+                              selectedScope === 'MY_TEAM'
+                                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Users className="w-3 h-3 shrink-0" />
+                            <span className="truncate">My Team</span>
+                          </button>
+                        )}
+
+                        {canViewDept && (
+                          <button
+                            onClick={() => setSelectedScope('MY_DEPARTMENT')}
+                            className={`px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-1.5 cursor-pointer ${
+                              selectedScope === 'MY_DEPARTMENT'
+                                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Building className="w-3 h-3 shrink-0" />
+                            <span className="truncate">Department</span>
+                          </button>
+                        )}
+
+                        {canSelectPeople && (
+                          <button
+                            onClick={() => setSelectedScope('SELECT_PEOPLE')}
+                            className={`px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-1.5 cursor-pointer ${
+                              selectedScope === 'SELECT_PEOPLE'
+                                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Users className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              Colleagues {selectedMemberIds.length > 0 && `(${selectedMemberIds.length})`}
+                            </span>
+                          </button>
+                        )}
+
+                        {canViewWorkspace && (
+                          <button
+                            onClick={() => setSelectedScope('ENTIRE_WORKSPACE')}
+                            className={`col-span-2 px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-1.5 cursor-pointer ${
+                              selectedScope === 'ENTIRE_WORKSPACE'
+                                ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Globe className="w-3 h-3 shrink-0" />
+                            <span className="truncate">Entire Workspace</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Select Specific Colleagues / Members Sub-list */}
+                      {selectedScope === 'SELECT_PEOPLE' && (
+                        <div className="mt-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2 animate-in fade-in duration-150">
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                            <span>Select members to include:</span>
+                            {selectedMemberIds.length > 0 && (
+                              <button
+                                onClick={() => setSelectedMemberIds([])}
+                                className="text-blue-600 hover:underline cursor-pointer"
+                              >
+                                Clear ({selectedMemberIds.length})
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Filter members by name..."
+                            value={memberSearchTerm}
+                            onChange={(e) => setMemberSearchTerm(e.target.value)}
+                            className="w-full text-[11px] border border-slate-200 rounded-lg px-2 py-1 bg-white focus:outline-none"
+                          />
+                          <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pt-1">
+                            {filteredMembersList.map((m) => {
+                              const isSelected = selectedMemberIds.includes(m.id);
+                              const name = `${m.user?.firstName || ''} ${m.user?.lastName || ''}`.trim() || 'Member';
+                              return (
+                                <button
+                                  key={m.id}
+                                  onClick={() => {
+                                    if (isSelected) {
+                                      setSelectedMemberIds(selectedMemberIds.filter((id) => id !== m.id));
+                                    } else {
+                                      setSelectedMemberIds([...selectedMemberIds, m.id]);
+                                    }
+                                  }}
+                                  className={`px-2 py-0.5 text-[11px] rounded-full border transition-all flex items-center gap-1 cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs font-medium'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                                  }`}
+                                >
+                                  <span>{name}</span>
+                                  {isSelected && <Check className="w-2.5 h-2.5" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Filter 2: Event Type / Category */}
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Event Type
+                      </label>
                       <select
                         value={selectedTypeFilter}
                         onChange={(e) => setSelectedTypeFilter(e.target.value)}
-                        className="w-full text-xs border border-slate-200 rounded-lg p-1.5 bg-slate-50"
+                        className="w-full text-xs border border-slate-200 rounded-lg p-2 bg-slate-50 focus:outline-none cursor-pointer"
                       >
                         <option value="ALL">All Categories</option>
                         <option value="MEETING">Meetings</option>
                         <option value="TASK">Tasks & Deadlines</option>
-                        <option value="HOLIDAY">Holidays</option>
+                        <option value="HOLIDAY">Holidays & Observances</option>
                         <option value="LEAVE">Leave</option>
                         <option value="SHIFT">Work Shifts</option>
                       </select>
                     </div>
 
+                    {/* Filter 3: Status */}
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Status
+                      </label>
+                      <select
+                        value={selectedStatusFilter}
+                        onChange={(e) => setSelectedStatusFilter(e.target.value as any)}
+                        className="w-full text-xs border border-slate-200 rounded-lg p-2 bg-slate-50 focus:outline-none cursor-pointer"
+                      >
+                        <option value="ALL">All Statuses</option>
+                        <option value="ACTIVE">Scheduled / Active</option>
+                        <option value="IN_PROGRESS">In Progress</option>
+                        <option value="COMPLETED">Completed</option>
+                      </select>
+                    </div>
+
+                    {/* Filter 4: Department Filter (when available) */}
                     {departments.length > 0 && (
                       <div>
-                        <label className="text-[11px] font-medium text-slate-500 block mb-1">Department</label>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                          Department
+                        </label>
                         <select
                           value={selectedDeptFilter}
                           onChange={(e) => setSelectedDeptFilter(e.target.value)}
-                          className="w-full text-xs border border-slate-200 rounded-lg p-1.5 bg-slate-50"
+                          className="w-full text-xs border border-slate-200 rounded-lg p-2 bg-slate-50 focus:outline-none cursor-pointer"
                         >
                           <option value="ALL">All Departments</option>
                           {departments.map((d) => (
@@ -1992,18 +2532,26 @@ export default function UnifiedCalendarPage() {
                       </div>
                     )}
 
-                    <div className="pt-2 flex justify-between">
+                    {/* Popover Footer */}
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
                       <button
-                        onClick={() => { setSelectedTypeFilter('ALL'); setSelectedDeptFilter('ALL'); setIsFilterOpen(false); }}
-                        className="text-[11px] text-slate-500 hover:underline"
+                        onClick={() => {
+                          setSelectedScope('MY_SCHEDULE');
+                          setSelectedTypeFilter('ALL');
+                          setSelectedStatusFilter('ALL');
+                          setSelectedDeptFilter('ALL');
+                          setSelectedMemberIds([]);
+                          setIsFilterOpen(false);
+                        }}
+                        className="text-[11px] text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
                       >
                         Reset filters
                       </button>
                       <button
                         onClick={() => setIsFilterOpen(false)}
-                        className="text-xs bg-blue-600 text-white px-2.5 py-1 rounded-md"
+                        className="text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg shadow-xs cursor-pointer"
                       >
-                        Apply
+                        Done
                       </button>
                     </div>
                   </div>
@@ -2011,372 +2559,190 @@ export default function UnifiedCalendarPage() {
               )}
             </div>
 
-
-
-
-            {/* Quick Action Buttons */}
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
+            {/* Sort Button & Popover */}
+            <div ref={sortRef} className="relative">
+              <button
                 onClick={() => {
-                  setHolidayActiveTab('LIST');
-                  setIsHolidayModalOpen(true);
+                  setIsSortOpen(!isSortOpen);
+                  setIsFilterOpen(false);
                 }}
-                className="text-xs h-8 gap-1.5 border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 font-medium shadow-2xs"
-                title="View recognized company holidays & regional festivals"
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
+                  sortBy !== 'date_asc'
+                    ? 'bg-blue-50 border-blue-200 text-blue-700 shadow-2xs'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+                title="Sort calendar events"
               >
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                Holidays & Festivals
-                {canManageHolidays && (
-                  <span className="text-[10px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-semibold ml-0.5">
-                    Admin
-                  </span>
-                )}
-              </Button>
+                <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+                <span>Sort</span>
+              </button>
 
+              {/* Sort Popover Dropdown */}
+              {isSortOpen && (
+                <div className="absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-40 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-center justify-between px-2 py-1.5 mb-1.5 border-b border-slate-100">
+                    <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                      <ArrowUpDown className="w-3.5 h-3.5 text-blue-600" /> Sort Events
+                    </span>
+                    <button onClick={() => setIsSortOpen(false)} className="text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
 
-              <Button
-                size="sm"
-                onClick={() => {
-                  setFormType('MEETING');
-                  handleOpenCreateModal();
-                }}
-                className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-8 gap-1.5 shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                New Meeting
-              </Button>
-              {canViewWorkspace && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setFormType('COMPANY_EVENT');
-                    setFormAudience('ALL');
-                    handleOpenCreateModal();
-                  }}
-                  className="text-xs h-8 gap-1.5 border-slate-300 hover:bg-slate-50 text-slate-700"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  New Event / Holiday
-                </Button>
+                  <div className="space-y-1">
+                    <button
+                      onClick={() => {
+                        setSortBy('date_asc');
+                        setIsSortOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors cursor-pointer ${
+                        sortBy === 'date_asc'
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>Date (Earliest First)</span>
+                      {sortBy === 'date_asc' && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setSortBy('date_desc');
+                        setIsSortOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors cursor-pointer ${
+                        sortBy === 'date_desc'
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>Date (Latest First)</span>
+                      {sortBy === 'date_desc' && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setSortBy('priority');
+                        setIsSortOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors cursor-pointer ${
+                        sortBy === 'priority'
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>Priority (Urgent / High First)</span>
+                      {sortBy === 'priority' && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setSortBy('updated');
+                        setIsSortOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors cursor-pointer ${
+                        sortBy === 'updated'
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>Recently Updated</span>
+                      {sortBy === 'updated' && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
-          </div>
-        </div>
 
-        {/* Top Schedule Scope Selector (Permission-Based Scoping) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t border-slate-100">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-semibold text-slate-500 mr-1 flex items-center gap-1">
-              <CalendarIcon className="w-3.5 h-3.5" /> Schedule Scope:
-            </span>
+            {/* Holidays & Festivals Modal Action (Preserved) */}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setHolidayActiveTab('LIST');
+                setIsHolidayModalOpen(true);
+              }}
+              className="text-xs h-8 gap-1.5 border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 font-medium shadow-2xs cursor-pointer"
+              title="View recognized company holidays & regional festivals"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="hidden sm:inline">Holidays & Festivals</span>
+              <span className="sm:hidden">Holidays</span>
+              {canManageHolidays && (
+                <span className="text-[10px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-semibold ml-0.5">
+                  Admin
+                </span>
+              )}
+            </Button>
+
+            {/* New Meeting Quick Button */}
+            <Button
+              size="sm"
+              onClick={() => {
+                setFormType('MEETING');
+                handleOpenCreateModal();
+              }}
+              className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-8 gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Meeting</span>
+            </Button>
+
+            {/* Right Panel Toggle Button */}
             <button
-              onClick={() => setSelectedScope('MY_SCHEDULE')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
-                selectedScope === 'MY_SCHEDULE'
-                  ? 'bg-blue-600 text-white shadow-xs font-semibold'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              onClick={() => setIsRightPanelOpen(!isRightPanelOpen)}
+              className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+                isRightPanelOpen
+                  ? 'bg-blue-50 border-blue-200 text-blue-700'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
               }`}
+              title={isRightPanelOpen ? 'Hide Day Details Panel' : 'Show Day Details Panel'}
             >
-              <User className="w-3.5 h-3.5" />
-              My Schedule
+              <PanelRight className="w-4 h-4" />
             </button>
-            {canViewTeam && (
-              <button
-                onClick={() => setSelectedScope('MY_TEAM')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
-                  selectedScope === 'MY_TEAM'
-                    ? 'bg-blue-600 text-white shadow-xs font-semibold'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                My Team
-              </button>
-            )}
-            {canViewDept && (
-              <button
-                onClick={() => setSelectedScope('MY_DEPARTMENT')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
-                  selectedScope === 'MY_DEPARTMENT'
-                    ? 'bg-blue-600 text-white shadow-xs font-semibold'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Building className="w-3.5 h-3.5" />
-                My Department
-              </button>
-            )}
-            {canSelectPeople && (
-              <button
-                onClick={() => setSelectedScope('SELECT_PEOPLE')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
-                  selectedScope === 'SELECT_PEOPLE'
-                    ? 'bg-blue-600 text-white shadow-xs font-semibold'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                Select People {selectedMemberIds.length > 0 && `(${selectedMemberIds.length})`}
-              </button>
-            )}
-            {canViewWorkspace && (
-              <button
-                onClick={() => setSelectedScope('ENTIRE_WORKSPACE')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
-                  selectedScope === 'ENTIRE_WORKSPACE'
-                    ? 'bg-blue-600 text-white shadow-xs font-semibold'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                Entire Workspace
-              </button>
-            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-bar: Compact Legend & Active Scope Context */}
+      <div className="bg-slate-50/80 border-b border-slate-200/70 px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="flex items-center gap-3">
+          <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider">Legend:</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700">
+              <span className="w-2 h-2 rounded-full bg-blue-600 inline-block" /> Meetings
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+              <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block" /> Holidays
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-700">
+              <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Leave
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-purple-700">
+              <span className="w-2 h-2 rounded-full bg-purple-600 inline-block" /> Tasks
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+              <span className="w-2 h-2 rounded-full bg-slate-500 inline-block" /> Shifts
+            </span>
           </div>
         </div>
 
-        {/* Dynamic Member Multi-Selector (When SELECT_PEOPLE is active) */}
-        {selectedScope === 'SELECT_PEOPLE' && (
-          <div className="mt-3 p-3 bg-blue-50/50 border border-blue-100 rounded-xl space-y-2 animate-in fade-in duration-150">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-              <span>Filter view to specific colleagues:</span>
-              {selectedMemberIds.length > 0 && (
-                <button
-                  onClick={() => setSelectedMemberIds([])}
-                  className="text-blue-600 hover:underline text-[11px]"
-                >
-                  Clear all selected ({selectedMemberIds.length})
-                </button>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-              {availableMembers.map((m) => {
-                const isSelected = selectedMemberIds.includes(m.id);
-                const name = `${m.user?.firstName || ''} ${m.user?.lastName || ''}`.trim() || 'Member';
-                return (
-                  <button
-                    key={m.id}
-                    onClick={() => {
-                      if (isSelected) {
-                        setSelectedMemberIds(selectedMemberIds.filter((id) => id !== m.id));
-                      } else {
-                        setSelectedMemberIds([...selectedMemberIds, m.id]);
-                      }
-                    }}
-                    className={`px-2.5 py-1 text-xs rounded-full border transition-all flex items-center gap-1.5 ${
-                      isSelected
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs font-medium'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                    }`}
-                  >
-                    <User className="w-3 h-3" />
-                    <span>{name}</span>
-                    {isSelected && <Check className="w-3 h-3" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Sub-bar: Navigation (< > on left, Date & Calendar Picker on right) */}
-        <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100">
-          {/* Left Side: Month navigation chevrons */}
-          <div className="flex items-center gap-1 text-slate-600">
-            <button
-              onClick={handlePrevMonth}
-              className="p-1 hover:bg-slate-100 rounded-md transition-colors text-slate-600 hover:text-slate-900 cursor-pointer"
-              title="Previous Month"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              onClick={handleNextMonth}
-              className="p-1 hover:bg-slate-100 rounded-md transition-colors text-slate-600 hover:text-slate-900 cursor-pointer"
-              title="Next Month"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Right Side: The date (November 2026) and interactive Calendar Icon for date navigation */}
-          <div ref={datePickerRef} className="relative flex items-center gap-2">
-            <button
-              onClick={() => {
-                setPickerMonth(new Date(selectedDate));
-                setIsDatePickerOpen((prev) => !prev);
-              }}
-              className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-slate-200 bg-white shadow-2xs flex items-center justify-center cursor-pointer"
-              title="Click to navigate between dates"
-            >
-              <CalendarIcon className="w-4 h-4 text-blue-600" />
-            </button>
-
-            <button
-              onClick={() => {
-                setPickerMonth(new Date(selectedDate));
-                setIsDatePickerOpen((prev) => !prev);
-              }}
-              className="text-lg font-semibold text-slate-800 tracking-tight hover:text-blue-600 transition-colors cursor-pointer"
-              title="Click to navigate between dates"
-            >
-              {monthName} {year}
-            </button>
-
-            {/* Date Navigation Picker Popover */}
-            {isDatePickerOpen && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 z-40 animate-in fade-in zoom-in-95 duration-150">
-                {/* Popover Month Navigation Header */}
-                <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
-                  <button
-                    onClick={() => setPickerMonth(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth() - 1, 1))}
-                    className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors cursor-pointer"
-                    title="Previous Month"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-
-                  <span className="text-xs font-bold text-slate-800">
-                    {pickerMonth.toLocaleString('default', { month: 'long' })} {pickerMonth.getFullYear()}
-                  </span>
-
-                  <button
-                    onClick={() => setPickerMonth(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth() + 1, 1))}
-                    className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors cursor-pointer"
-                    title="Next Month"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Day-of-week header */}
-                <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400 mb-1">
-                  <div>Su</div>
-                  <div>Mo</div>
-                  <div>Tu</div>
-                  <div>We</div>
-                  <div>Th</div>
-                  <div>Fr</div>
-                  <div>Sa</div>
-                </div>
-
-                {/* Days Grid */}
-                <div className="grid grid-cols-7 gap-1 text-center text-xs">
-                  {(() => {
-                    const pYear = pickerMonth.getFullYear();
-                    const pMonth = pickerMonth.getMonth();
-                    const pFirstDay = new Date(pYear, pMonth, 1).getDay();
-                    const pDaysInMonth = new Date(pYear, pMonth + 1, 0).getDate();
-                    const pDaysInPrevMonth = new Date(pYear, pMonth, 0).getDate();
-                    const cells = [];
-
-                    // Trailing days of previous month
-                    for (let i = 0; i < pFirstDay; i++) {
-                      const dNum = pDaysInPrevMonth - pFirstDay + i + 1;
-                      const dDate = new Date(pYear, pMonth - 1, dNum);
-                      cells.push(
-                        <button
-                          key={`prev-${i}`}
-                          onClick={() => {
-                            setSelectedDate(dDate);
-                            setCurrentDate(new Date(dDate.getFullYear(), dDate.getMonth(), 1));
-                            setIsDatePickerOpen(false);
-                          }}
-                          className="h-7 w-7 mx-auto rounded-lg text-slate-300 hover:bg-slate-50 flex items-center justify-center text-[11px] cursor-pointer"
-                        >
-                          {dNum}
-                        </button>
-                      );
-                    }
-
-                    // Days of current month
-                    for (let d = 1; d <= pDaysInMonth; d++) {
-                      const dDate = new Date(pYear, pMonth, d);
-                      const isSel = isSameDay(dDate, selectedDate);
-                      const isToday = isSameDay(dDate, new Date());
-
-                      cells.push(
-                        <button
-                          key={`curr-${d}`}
-                          onClick={() => {
-                            setSelectedDate(dDate);
-                            setCurrentDate(new Date(dDate.getFullYear(), dDate.getMonth(), 1));
-                            setIsDatePickerOpen(false);
-                          }}
-                          className={`h-7 w-7 mx-auto rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer font-medium ${
-                            isSel
-                              ? 'bg-blue-600 text-white font-bold shadow-xs'
-                              : isToday
-                              ? 'text-blue-600 font-bold bg-blue-50 border border-blue-200'
-                              : 'text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          {d}
-                        </button>
-                      );
-                    }
-
-                    // Fill remaining cells for grid balance
-                    const totalCells = cells.length;
-                    const remaining = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
-                    for (let nextD = 1; nextD <= remaining; nextD++) {
-                      const dDate = new Date(pYear, pMonth + 1, nextD);
-                      cells.push(
-                        <button
-                          key={`next-${nextD}`}
-                          onClick={() => {
-                            setSelectedDate(dDate);
-                            setCurrentDate(new Date(dDate.getFullYear(), dDate.getMonth(), 1));
-                            setIsDatePickerOpen(false);
-                          }}
-                          className="h-7 w-7 mx-auto rounded-lg text-slate-300 hover:bg-slate-50 flex items-center justify-center text-[11px] cursor-pointer"
-                        >
-                          {nextD}
-                        </button>
-                      );
-                    }
-
-                    return cells;
-                  })()}
-                </div>
-
-                {/* Popover Footer: Quick Today Jump & Native Date Input */}
-                <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-100">
-                  <button
-                    onClick={() => {
-                      const today = new Date();
-                      setSelectedDate(today);
-                      setCurrentDate(new Date(today.getFullYear(), today.getMonth(), 1));
-                      setPickerMonth(today);
-                      setIsDatePickerOpen(false);
-                    }}
-                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
-                  >
-                    Go to Today
-                  </button>
-
-                  <input
-                    type="date"
-                    value={`${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}-${String(selectedDate.getDate()).padStart(2, '0')}`}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      const [y, m, d] = e.target.value.split('-').map(Number);
-                      const chosen = new Date(y, m - 1, d);
-                      setSelectedDate(chosen);
-                      setCurrentDate(new Date(y, m - 1, 1));
-                      setPickerMonth(chosen);
-                      setIsDatePickerOpen(false);
-                    }}
-                    className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-1.5 py-0.5 cursor-pointer focus:outline-none"
-                    title="Select date manually"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+        <div className="flex items-center gap-2">
+          {selectedScope !== 'MY_SCHEDULE' && (
+            <span className="text-[11px] font-medium bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200/60">
+              Scope: {selectedScope === 'MY_TEAM' ? 'My Team' : selectedScope === 'MY_DEPARTMENT' ? 'My Department' : selectedScope === 'SELECT_PEOPLE' ? `Colleagues (${selectedMemberIds.length})` : 'Entire Workspace'}
+            </span>
+          )}
+          {selectedStatusFilter !== 'ALL' && (
+            <span className="text-[11px] font-medium bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md border border-slate-200">
+              Status: {selectedStatusFilter === 'ACTIVE' ? 'Active' : selectedStatusFilter === 'IN_PROGRESS' ? 'In Progress' : 'Completed'}
+            </span>
+          )}
+          {sortBy !== 'date_asc' && (
+            <span className="text-[11px] font-medium bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md border border-slate-200">
+              Sort: {sortBy === 'date_desc' ? 'Latest first' : sortBy === 'priority' ? 'Priority first' : 'Recently updated'}
+            </span>
+          )}
         </div>
       </div>
 

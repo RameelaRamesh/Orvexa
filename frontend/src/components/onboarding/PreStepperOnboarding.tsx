@@ -55,7 +55,7 @@ interface PreStepperOnboardingProps {
   initialOrgSize?: string;
   initialEnabledModules?: string[];
   initialFeatureToggles?: Record<string, string[]>;
-  onEnterStepper: (updatedStatus?: any) => void;
+  onEnterStepper: (updatedStatus?: any, targetMode?: string) => void;
   onSkipToDashboard: (updatedStatus?: any) => void;
 }
 
