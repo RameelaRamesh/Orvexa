@@ -400,6 +400,27 @@ const DESIGNATION_PERMISSION_PRESETS: Array<{
   },
 ];
 
+const fetchWithTimeout = async (url: string, options: any = {}, timeoutMs = 4000): Promise<Response | null> => {
+  try {
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), timeoutMs);
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(id);
+    return response;
+  } catch {
+    return null;
+  }
+};
+
+const safeJson = async (res: Response | null): Promise<any> => {
+  if (!res || !res.ok) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+};
+
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'details' | 'personal' | 'profile' | 'modules' | 'roles' | 'structure' | 'billing' | 'security'
@@ -711,12 +732,77 @@ export default function SettingsPage() {
   const [resettingMfaUserId, setResettingMfaUserId] = useState<string | null>(null);
 
   // Data states
-  const [workspace, setWorkspace] = useState<any>(null);
-  const [name, setName] = useState('');
-  const [businessType, setBusinessType] = useState('GENERAL');
-  const [country, setCountry] = useState('United States');
-  const [timezone, setTimezone] = useState('UTC-05:00 (Eastern Time)');
-  const [enabledModules, setEnabledModules] = useState<string[]>([]);
+  const [workspace, setWorkspace] = useState<any>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const cached = localStorage.getItem('orvexa_cached_workspace');
+      if (!cached) return null;
+      const parsed = JSON.parse(cached);
+      return parsed.workspace || parsed;
+    } catch {
+      return null;
+    }
+  });
+  const [name, setName] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const cached = localStorage.getItem('orvexa_cached_workspace');
+      if (!cached) return '';
+      const parsed = JSON.parse(cached);
+      const ws = parsed.workspace || parsed;
+      return ws?.name || '';
+    } catch {
+      return '';
+    }
+  });
+  const [businessType, setBusinessType] = useState(() => {
+    if (typeof window === 'undefined') return 'GENERAL';
+    try {
+      const cached = localStorage.getItem('orvexa_cached_workspace');
+      if (!cached) return 'GENERAL';
+      const parsed = JSON.parse(cached);
+      const ws = parsed.workspace || parsed;
+      return ws?.businessType || 'GENERAL';
+    } catch {
+      return 'GENERAL';
+    }
+  });
+  const [country, setCountry] = useState(() => {
+    if (typeof window === 'undefined') return 'United States';
+    try {
+      const cached = localStorage.getItem('orvexa_cached_workspace');
+      if (!cached) return 'United States';
+      const parsed = JSON.parse(cached);
+      const ws = parsed.workspace || parsed;
+      return ws?.settings?.country || 'United States';
+    } catch {
+      return 'United States';
+    }
+  });
+  const [timezone, setTimezone] = useState(() => {
+    if (typeof window === 'undefined') return 'UTC-05:00 (Eastern Time)';
+    try {
+      const cached = localStorage.getItem('orvexa_cached_workspace');
+      if (!cached) return 'UTC-05:00 (Eastern Time)';
+      const parsed = JSON.parse(cached);
+      const ws = parsed.workspace || parsed;
+      return ws?.settings?.timezone || 'UTC-05:00 (Eastern Time)';
+    } catch {
+      return 'UTC-05:00 (Eastern Time)';
+    }
+  });
+  const [enabledModules, setEnabledModules] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return DEFAULT_ENABLED_MODULES;
+    try {
+      const cached = localStorage.getItem('orvexa_cached_workspace');
+      if (!cached) return DEFAULT_ENABLED_MODULES;
+      const parsed = JSON.parse(cached);
+      const ws = parsed.workspace || parsed;
+      return Array.isArray(ws?.settings?.enabledModules) ? ws.settings.enabledModules : DEFAULT_ENABLED_MODULES;
+    } catch {
+      return DEFAULT_ENABLED_MODULES;
+    }
+  });
 
   // Roles & Permissions state
   const [roles, setRoles] = useState<any[]>(DEFAULT_SYSTEM_ROLES);
@@ -783,12 +869,24 @@ export default function SettingsPage() {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [cancellingSub, setCancellingSub] = useState(false);
 
-  const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-  const wsId = typeof window !== 'undefined' ? (localStorage.getItem('activeWorkspaceId') || workspace?.id) : workspace?.id;
+  const token =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('accessToken') || localStorage.getItem('orvexa_token') || localStorage.getItem('token')
+      : null;
+  const wsId =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('activeWorkspaceId') || workspace?.id
+      : workspace?.id;
 
   const getHeaders = () => {
-    const activeToken = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-    const activeWsId = typeof window !== 'undefined' ? (localStorage.getItem('activeWorkspaceId') || workspace?.id) : workspace?.id;
+    const activeToken =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('accessToken') || localStorage.getItem('orvexa_token') || localStorage.getItem('token')
+        : null;
+    const activeWsId =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('activeWorkspaceId') || workspace?.id
+        : workspace?.id;
     return {
       'Content-Type': 'application/json',
       Authorization: activeToken ? `Bearer ${activeToken}` : '',
@@ -799,24 +897,50 @@ export default function SettingsPage() {
   const headers = getHeaders();
 
   const loadAllData = async () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-    if (!token) return;
+    const token =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('accessToken') || localStorage.getItem('orvexa_token') || localStorage.getItem('token')
+        : null;
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    // Safety watchdog: guarantee that the page never stays stuck loading for more than 2 seconds
+    const watchdogTimer = setTimeout(() => {
+      setLoading(false);
+    }, 2000);
+
     setLoading(true);
     try {
       let currentWsId = typeof window !== 'undefined' ? localStorage.getItem('activeWorkspaceId') : null;
 
       if (!currentWsId || currentWsId === 'undefined' || currentWsId === 'null') {
-        const wsListRes = await fetch(`${BRANDING.apiUrl}/workspaces`, {
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+        const cached = typeof window !== 'undefined' ? localStorage.getItem('orvexa_cached_workspace') : null;
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            currentWsId = parsed.workspaceId || parsed.workspace?.id || parsed.id;
+          } catch {}
+        }
+      }
+
+      if (!currentWsId || currentWsId === 'undefined' || currentWsId === 'null') {
+        const wsListRes = await fetchWithTimeout(
+          `${BRANDING.apiUrl}/workspaces`,
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
           },
-        });
-        const wsList = await wsListRes.json();
-        const memberships = Array.isArray(wsList) ? wsList : (wsList.data || []);
+          4000,
+        );
+        const wsList = await safeJson(wsListRes);
+        const memberships = Array.isArray(wsList) ? wsList : (wsList?.data || []);
         if (memberships.length > 0) {
           currentWsId = memberships[0].workspaceId || memberships[0].id;
-          if (currentWsId) {
+          if (currentWsId && typeof window !== 'undefined') {
             localStorage.setItem('activeWorkspaceId', currentWsId);
           }
         }
@@ -828,24 +952,37 @@ export default function SettingsPage() {
         ...(currentWsId && currentWsId !== 'undefined' ? { 'x-workspace-id': currentWsId } : {}),
       };
 
-      const [wsRes, rolesRes, permsRes, deptsRes, teamsRes, desigRes, subRes, planRes, meRes, peopleRes, notifPrefsRes, inviteLinkRes] = await Promise.all([
-        currentWsId ? fetch(`${BRANDING.apiUrl}/workspaces/${currentWsId}`, { headers: activeHeaders }) : Promise.resolve(null),
-        fetch(`${BRANDING.apiUrl}/roles`, { headers: activeHeaders }),
-        fetch(`${BRANDING.apiUrl}/roles/permissions`, { headers: activeHeaders }),
-        fetch(`${BRANDING.apiUrl}/departments`, { headers: activeHeaders }),
-        fetch(`${BRANDING.apiUrl}/teams`, { headers: activeHeaders }),
-        fetch(`${BRANDING.apiUrl}/designations`, { headers: activeHeaders }),
-        fetch(`${BRANDING.apiUrl}/subscriptions/current`, { headers: activeHeaders }),
-        fetch(`${BRANDING.apiUrl}/subscriptions/plans`),
-        fetch(`${BRANDING.apiUrl}/auth/me`, { headers: activeHeaders }),
-        fetch(`${BRANDING.apiUrl}/people`, { headers: activeHeaders }).catch(() => null),
-        fetch(`${BRANDING.apiUrl}/notifications/preferences`, { headers: activeHeaders }).catch(() => null),
-        fetch(`${BRANDING.apiUrl}/workspaces/invite-link`, { headers: activeHeaders }).catch(() => null),
+      const [
+        wsRes,
+        rolesRes,
+        permsRes,
+        deptsRes,
+        teamsRes,
+        desigRes,
+        subRes,
+        planRes,
+        meRes,
+        peopleRes,
+        notifPrefsRes,
+        inviteLinkRes,
+      ] = await Promise.all([
+        currentWsId ? fetchWithTimeout(`${BRANDING.apiUrl}/workspaces/${currentWsId}`, { headers: activeHeaders }, 4000) : Promise.resolve(null),
+        fetchWithTimeout(`${BRANDING.apiUrl}/roles`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/roles/permissions`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/departments`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/teams`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/designations`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/subscriptions/current`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/subscriptions/plans`, {}, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/auth/me`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/people`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/notifications/preferences`, { headers: activeHeaders }, 4000),
+        fetchWithTimeout(`${BRANDING.apiUrl}/workspaces/invite-link`, { headers: activeHeaders }, 4000),
       ]);
 
       let resolvedUid = '';
-      if (meRes) {
-        const rawMe = await meRes.json();
+      const rawMe = await safeJson(meRes);
+      if (rawMe) {
         const meData = rawMe.data !== undefined ? rawMe.data : rawMe;
         if (meData && meData.id) {
           resolvedUid = meData.id;
@@ -858,7 +995,7 @@ export default function SettingsPage() {
           const activeMem = meData.memberships?.find((m: any) => m.workspaceId === currentWsId) || meData.memberships?.[0];
           if (activeMem?.accessRole) setCurrentUserRole(activeMem.accessRole);
           if (activeMem) {
-            setActiveWorkspaceCtx((prev) => ({
+            setActiveWorkspaceCtx((prev: any) => ({
               ...(prev || {}),
               ...activeMem,
               workspace: activeMem.workspace || prev?.workspace,
@@ -872,8 +1009,8 @@ export default function SettingsPage() {
         }
       }
 
-      if (notifPrefsRes && notifPrefsRes.ok) {
-        const rawPrefs = await notifPrefsRes.json();
+      const rawPrefs = await safeJson(notifPrefsRes);
+      if (rawPrefs) {
         const prefsData = rawPrefs?.data !== undefined ? rawPrefs.data : rawPrefs;
         if (prefsData && typeof prefsData === 'object') {
           const synced = saveNotificationPrefs(
@@ -894,12 +1031,12 @@ export default function SettingsPage() {
         }
       }
 
-      if (wsRes) {
-        const rawWs = await wsRes.json();
+      const rawWs = await safeJson(wsRes);
+      if (rawWs) {
         const wsData = rawWs.data !== undefined ? rawWs.data : rawWs;
         if (wsData && wsData.id) {
           setWorkspace(wsData);
-          setActiveWorkspaceCtx((prev) => (prev ? { ...prev, workspace: wsData } : { workspace: wsData }));
+          setActiveWorkspaceCtx((prev: any) => (prev ? { ...prev, workspace: wsData } : { workspace: wsData }));
           setName(wsData.name || '');
           setBusinessType(wsData.businessType || 'GENERAL');
           if (wsData.settings) {
@@ -916,93 +1053,101 @@ export default function SettingsPage() {
         }
       }
 
-      if (inviteLinkRes && inviteLinkRes.ok) {
-        const rawLink = await inviteLinkRes.json();
+      const rawLink = await safeJson(inviteLinkRes);
+      if (rawLink) {
         const linkData = rawLink?.data !== undefined ? rawLink.data : rawLink;
         if (linkData && linkData.code) {
           setShareInviteLink(linkData);
         }
       }
 
-      if (peopleRes && peopleRes.ok) {
-        const rawPeople = await peopleRes.json();
+      const rawPeople = await safeJson(peopleRes);
+      if (rawPeople) {
         const peopleList = rawPeople?.data !== undefined ? rawPeople.data : rawPeople;
         if (Array.isArray(peopleList)) {
           setDirectoryMembers(peopleList);
         }
       }
 
-      const rawRoles = await rolesRes.json();
-      const rolesData = rawRoles.data !== undefined ? rawRoles.data : rawRoles;
-      if (Array.isArray(rolesData)) {
-        // LEGACY_ROLE_COMMENTED_OUT: Keep only ADMIN and OWNER from system roles + all custom staff organization roles
-        // const systemOrder = ['ADMIN', 'MANAGER', 'MEMBER', 'OWNER'];
-        const systemOrder = ['ADMIN', 'OWNER'];
-        const filteredRoles = rolesData.filter((r) => {
-          const upper = (r.name || '').toUpperCase();
-          return !(r.isSystemRole && (upper === 'MANAGER' || upper === 'MEMBER'));
-        });
-        const sorted = [...filteredRoles].sort((a, b) => {
-          const aIndex = systemOrder.indexOf(a.name);
-          const bIndex = systemOrder.indexOf(b.name);
-          if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
-          if (aIndex !== -1) return -1;
-          if (bIndex !== -1) return 1;
-          return a.name.localeCompare(b.name);
-        });
-        setRoles(sorted);
-        setSelectedRoleId((prev) => {
-          const found = sorted.find((r) => r.id === prev);
-          if (found) return prev;
-          const customRole = !isOwnerOrAdmin ? sorted.find((r) => !r.isSystemRole) : null;
-          const adminRole = customRole || sorted.find((r) => r.name === 'ADMIN') || sorted[0];
-          return adminRole ? adminRole.id : null;
-        });
+      const rawRoles = await safeJson(rolesRes);
+      if (rawRoles) {
+        const rolesData = rawRoles.data !== undefined ? rawRoles.data : rawRoles;
+        if (Array.isArray(rolesData) && rolesData.length > 0) {
+          // LEGACY_ROLE_COMMENTED_OUT: Keep only ADMIN and OWNER from system roles + all custom staff organization roles
+          // const systemOrder = ['ADMIN', 'MANAGER', 'MEMBER', 'OWNER'];
+          const systemOrder = ['ADMIN', 'OWNER'];
+          const filteredRoles = rolesData.filter((r) => {
+            const upper = (r.name || '').toUpperCase();
+            return !(r.isSystemRole && (upper === 'MANAGER' || upper === 'MEMBER'));
+          });
+          const sorted = [...filteredRoles].sort((a, b) => {
+            const aIndex = systemOrder.indexOf(a.name);
+            const bIndex = systemOrder.indexOf(b.name);
+            if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
+            if (aIndex !== -1) return -1;
+            if (bIndex !== -1) return 1;
+            return a.name.localeCompare(b.name);
+          });
+          setRoles(sorted);
+          setSelectedRoleId((prev) => {
+            const found = sorted.find((r) => r.id === prev);
+            if (found) return prev;
+            const customRole = !isOwnerOrAdmin ? sorted.find((r) => !r.isSystemRole) : null;
+            const adminRole = customRole || sorted.find((r) => r.name === 'ADMIN') || sorted[0];
+            return adminRole ? adminRole.id : null;
+          });
+        }
       }
 
-      if (permsRes && permsRes.ok) {
-        const rawPerms = await permsRes.json();
+      const rawPerms = await safeJson(permsRes);
+      if (rawPerms) {
         const permsData = rawPerms.data !== undefined ? rawPerms.data : rawPerms;
         if (Array.isArray(permsData) && permsData.length > 0) setAllPermissions(permsData);
       }
 
-      const rawDepts = await deptsRes.json();
-      const deptsData = rawDepts.data !== undefined ? rawDepts.data : rawDepts;
-      if (Array.isArray(deptsData)) {
-        setDepartments(deptsData);
-        if (deptsData.length > 0 && Object.keys(expandedOverviewDepts).length === 0) {
-          setExpandedOverviewDepts({ [deptsData[0].id]: true });
+      const rawDepts = await safeJson(deptsRes);
+      if (rawDepts) {
+        const deptsData = rawDepts.data !== undefined ? rawDepts.data : rawDepts;
+        if (Array.isArray(deptsData)) {
+          setDepartments(deptsData);
+          if (deptsData.length > 0 && Object.keys(expandedOverviewDepts).length === 0) {
+            setExpandedOverviewDepts({ [deptsData[0].id]: true });
+          }
         }
       }
 
-      const rawTeams = await teamsRes.json();
-      const teamsData = rawTeams.data !== undefined ? rawTeams.data : rawTeams;
-      if (Array.isArray(teamsData)) {
-        setTeams(teamsData);
-        if (teamsData.length > 0 && Object.keys(expandedOverviewTeams).length === 0) {
-          setExpandedOverviewTeams({ [teamsData[0].id]: true });
+      const rawTeams = await safeJson(teamsRes);
+      if (rawTeams) {
+        const teamsData = rawTeams.data !== undefined ? rawTeams.data : rawTeams;
+        if (Array.isArray(teamsData)) {
+          setTeams(teamsData);
+          if (teamsData.length > 0 && Object.keys(expandedOverviewTeams).length === 0) {
+            setExpandedOverviewTeams({ [teamsData[0].id]: true });
+          }
         }
       }
 
-      const rawDesig = await desigRes.json();
-      const desigData = rawDesig.data !== undefined ? rawDesig.data : rawDesig;
-      if (Array.isArray(desigData)) setDesignations(desigData);
+      const rawDesig = await safeJson(desigRes);
+      if (rawDesig) {
+        const desigData = rawDesig.data !== undefined ? rawDesig.data : rawDesig;
+        if (Array.isArray(desigData)) setDesignations(desigData);
+      }
 
-      if (subRes) {
-        const subData = await subRes.json();
-        const actualSub = subData.data !== undefined ? subData.data : subData;
+      const rawSub = await safeJson(subRes);
+      if (rawSub) {
+        const actualSub = rawSub.data !== undefined ? rawSub.data : rawSub;
         setSubscription(actualSub);
       }
 
-      if (planRes) {
-        const planData = await planRes.json();
-        const actualPlans = planData.data !== undefined ? planData.data : planData;
+      const rawPlan = await safeJson(planRes);
+      if (rawPlan) {
+        const actualPlans = rawPlan.data !== undefined ? rawPlan.data : rawPlan;
         if (Array.isArray(actualPlans)) setPlans(actualPlans);
       }
     } catch (err: any) {
       console.error('Error loading settings data:', err);
-      toast.error('Failed to load workspace settings');
     } finally {
+      clearTimeout(watchdogTimer);
       setLoading(false);
     }
   };
@@ -2253,7 +2398,7 @@ export default function SettingsPage() {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Badge variant="outline" className="px-3 py-1 font-mono text-xs">
-            Workspace ID: {wsId?.slice(0, 8)}...
+            Workspace ID: {wsId ? `${wsId.slice(0, 8)}...` : (workspace?.id ? `${workspace.id.slice(0, 8)}...` : 'Active')}
           </Badge>
         </div>
       </div>
@@ -5907,7 +6052,7 @@ export default function SettingsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {workspace.memberships.map((m: any) => (
+                      {(workspace?.memberships || allMembersList || []).map((m: any) => (
                         <tr key={m.id} className="hover:bg-muted/30">
                           <td className="py-2.5 font-medium text-foreground">
                             {m.user?.firstName} {m.user?.lastName}
