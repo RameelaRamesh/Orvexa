@@ -72,12 +72,12 @@ const INDUSTRY_ICON_MAP: Record<string, any> = {
   Briefcase,
 };
 
-// 4 Storyboard Categories from Screen 3
+// 4 Storyboard Categories from Screen 3 (Recommended)
 const STORYBOARD_FEATURE_GROUPS = [
   {
     id: 'common',
     title: 'Common Modules',
-    color: 'text-blue-600 bg-blue-500/10 border-blue-500/30',
+    color: 'text-blue-600 bg-blue-50 border border-blue-100',
     icon: Building2,
     items: [
       { id: 'projects_tasks', label: 'Projects & Tasks', modKey: 'projects' },
@@ -90,7 +90,7 @@ const STORYBOARD_FEATURE_GROUPS = [
   {
     id: 'software',
     title: 'Software Development',
-    color: 'text-indigo-600 bg-indigo-500/10 border-indigo-500/30',
+    color: 'text-indigo-600 bg-indigo-50 border border-indigo-100',
     icon: Code2,
     items: [
       { id: 'sprint_planning', label: 'Sprint Planning', modKey: 'projects' },
@@ -101,7 +101,7 @@ const STORYBOARD_FEATURE_GROUPS = [
   {
     id: 'marketing',
     title: 'Marketing',
-    color: 'text-amber-600 bg-amber-500/10 border-amber-500/30',
+    color: 'text-amber-600 bg-amber-50 border border-amber-100',
     icon: Megaphone,
     items: [
       { id: 'campaign_management', label: 'Campaign Management', modKey: 'projects' },
@@ -111,12 +111,60 @@ const STORYBOARD_FEATURE_GROUPS = [
   {
     id: 'hr',
     title: 'Human Resources',
-    color: 'text-emerald-600 bg-emerald-500/10 border-emerald-500/30',
+    color: 'text-emerald-600 bg-emerald-50 border border-emerald-100',
     icon: Users,
     items: [
       { id: 'recruitment', label: 'Recruitment', modKey: 'people' },
       { id: 'employee_onboarding', label: 'Employee Onboarding', modKey: 'people' },
       { id: 'leave_management', label: 'Leave Management', modKey: 'leave' },
+    ],
+  },
+];
+
+// Additional Available Modules (Unchecked by default, ready to enable)
+const OTHER_AVAILABLE_FEATURE_GROUPS = [
+  {
+    id: 'operations',
+    title: 'Operations & Management',
+    color: 'text-amber-700 bg-amber-50 border border-amber-100',
+    icon: Truck,
+    items: [
+      { id: 'inventory_management', label: 'Inventory Management', modKey: 'inventory' },
+      { id: 'operations_queue', label: 'Operations & Work Queues', modKey: 'work_queue' },
+      { id: 'asset_management', label: 'Asset & Equipment Tracking', modKey: 'assets' },
+    ],
+  },
+  {
+    id: 'finance',
+    title: 'Finance & Accounting',
+    color: 'text-blue-700 bg-blue-50 border border-blue-100',
+    icon: Landmark,
+    items: [
+      { id: 'payroll_compensation', label: 'Payroll & Compensation', modKey: 'payroll' },
+      { id: 'invoicing_billing', label: 'Invoicing & Client Billing', modKey: 'clients' },
+      { id: 'budget_expenses', label: 'Budget & Expense Tracking', modKey: 'analytics' },
+    ],
+  },
+  {
+    id: 'support',
+    title: 'Customer Support & Service',
+    color: 'text-purple-700 bg-purple-50 border border-purple-100',
+    icon: Headset,
+    items: [
+      { id: 'support_ticketing', label: 'Support Ticketing & Helpdesk', modKey: 'requests' },
+      { id: 'client_portal', label: 'Client & Vendor Portal', modKey: 'clients' },
+      { id: 'sla_escalations', label: 'SLA Policies & Escalations', modKey: 'sla' },
+    ],
+  },
+  {
+    id: 'collaboration',
+    title: 'Documents & Communication',
+    color: 'text-emerald-700 bg-emerald-50 border border-emerald-100',
+    icon: Layers,
+    items: [
+      { id: 'documents_vault', label: 'Documents & Company Vault', modKey: 'documents' },
+      { id: 'team_communication', label: 'Team Communication & Chat', modKey: 'communication' },
+      { id: 'approval_workflows', label: 'Service Requests & Approvals', modKey: 'approvals' },
     ],
   },
 ];
@@ -143,21 +191,29 @@ export function PreStepperOnboarding({
   );
   const [selectedOrgSize, setSelectedOrgSize] = useState<string>(initialOrgSize || '26-50');
 
-  // Screen 3: Recommended Features (all 4 categories pre-checked)
-  const [recommendedItemToggles, setRecommendedItemToggles] = useState<Record<string, boolean>>({
-    projects_tasks: true,
-    people_teams: true,
-    calendar: true,
-    attendance: true,
-    reports_analytics: true,
-    sprint_planning: true,
-    bug_tracking: true,
-    backlog_management: true,
-    campaign_management: true,
-    marketing_workflows: true,
-    recruitment: true,
-    employee_onboarding: true,
-    leave_management: true,
+  // Screen 3: Recommended Features (Recommended checked by default, other available unchecked by default)
+  const [recommendedItemToggles, setRecommendedItemToggles] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {
+      projects_tasks: true,
+      people_teams: true,
+      calendar: true,
+      attendance: true,
+      reports_analytics: true,
+      sprint_planning: true,
+      bug_tracking: true,
+      backlog_management: true,
+      campaign_management: true,
+      marketing_workflows: true,
+      recruitment: true,
+      employee_onboarding: true,
+      leave_management: true,
+    };
+    OTHER_AVAILABLE_FEATURE_GROUPS.forEach((g) => {
+      g.items.forEach((it) => {
+        initial[it.id] = false;
+      });
+    });
+    return initial;
   });
 
   // Screen 5: Administrator appointment state
@@ -296,7 +352,7 @@ export function PreStepperOnboarding({
     try {
       const updated = await savePreStepperStep('org_structure_choice', { choice });
       if (choice === 'setup_now') {
-        onEnterStepper(updated);
+        onEnterStepper(updated, 'control-centre');
       } else {
         onSkipToDashboard(updated);
       }
@@ -309,7 +365,7 @@ export function PreStepperOnboarding({
     );
   };
 
-  // Toggle single recommended feature item (Screen 3)
+  // Toggle feature item (Screen 3)
   const toggleRecommendedItem = (itemId: string, modKey: string) => {
     setRecommendedItemToggles((prev) => {
       const next = !prev[itemId];
@@ -317,7 +373,8 @@ export function PreStepperOnboarding({
       if (next) {
         setEnabledModules((mods) => (mods.includes(modKey) ? mods : [...mods, modKey]));
       } else {
-        const hasOtherActive = STORYBOARD_FEATURE_GROUPS.some((g) =>
+        const allGroups = [...STORYBOARD_FEATURE_GROUPS, ...OTHER_AVAILABLE_FEATURE_GROUPS];
+        const hasOtherActive = allGroups.some((g) =>
           g.items.some((it) => it.id !== itemId && it.modKey === modKey && updated[it.id]),
         );
         if (!hasOtherActive) {
@@ -330,19 +387,22 @@ export function PreStepperOnboarding({
 
   const selectAllRecommendedItems = () => {
     const allOn: Record<string, boolean> = {};
-    STORYBOARD_FEATURE_GROUPS.forEach((g) =>
+    const allGroups = [...STORYBOARD_FEATURE_GROUPS, ...OTHER_AVAILABLE_FEATURE_GROUPS];
+    allGroups.forEach((g) =>
       g.items.forEach((it) => {
         allOn[it.id] = true;
       }),
     );
     setRecommendedItemToggles(allOn);
-    setEnabledModules(['projects', 'tasks', 'people', 'calendar', 'attendance', 'analytics', 'quality', 'work_queue', 'leave']);
-    toast.info('All recommended features enabled');
+    const allKeys = Array.from(new Set(allGroups.flatMap((g) => g.items.map((it) => it.modKey))));
+    setEnabledModules(allKeys);
+    toast.info('All features and capabilities selected');
   };
 
   const clearAllRecommendedItems = () => {
     const allOff: Record<string, boolean> = {};
-    STORYBOARD_FEATURE_GROUPS.forEach((g) =>
+    const allGroups = [...STORYBOARD_FEATURE_GROUPS, ...OTHER_AVAILABLE_FEATURE_GROUPS];
+    allGroups.forEach((g) =>
       g.items.forEach((it) => {
         allOff[it.id] = false;
       }),
@@ -636,80 +696,86 @@ export function PreStepperOnboarding({
         )}
 
         {/* ============================================================ */}
-        {/* SCREEN 3: RECOMMENDED FEATURES */}
+        {/* SCREEN 3: RECOMMENDED FEATURES (Exact Match to Figma Storyboard) */}
         {/* ============================================================ */}
         {stage === 'recommended_modules' && (
-          <Card className="border-border shadow-md animate-in fade-in duration-200">
-            <CardHeader className="border-b border-border/60 pb-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <Card className="border border-slate-200/90 rounded-2xl bg-white shadow-sm animate-in fade-in duration-200 overflow-hidden">
+            <CardHeader className="border-b border-slate-100 pb-5 px-6 sm:px-8 pt-6 sm:pt-8 bg-white">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div>
-                  <CardTitle className="text-xl font-bold text-foreground">
-                    Recommended for {orgName || 'Aarav Technologies'}
+                  <CardTitle className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                    Recommended for {orgName || 'test'}
                   </CardTitle>
-                  <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                  <CardDescription className="text-xs sm:text-sm text-slate-500 mt-1">
                     You can customise these anytime.
                   </CardDescription>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button
+                <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
                     onClick={selectAllRecommendedItems}
-                    className="text-xs"
+                    className="px-4 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
                   >
                     Select All
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
                     onClick={clearAllRecommendedItems}
-                    className="text-xs"
+                    className="px-4 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
                   >
                     Clear All
-                  </Button>
+                  </button>
                 </div>
               </div>
             </CardHeader>
 
-            <CardContent className="pt-6 space-y-6">
-              {/* 4 Categorized Cards Matching the Storyboard */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <CardContent className="p-6 sm:p-8 space-y-8 bg-white">
+              {/* 4 Categorized Cards Matching the Storyboard (Recommended Features) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                 {STORYBOARD_FEATURE_GROUPS.map((group) => {
                   const IconComp = group.icon;
                   return (
                     <div
                       key={group.id}
-                      className="p-4 rounded-xl border border-border/80 bg-card shadow-2xs space-y-3"
+                      className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 bg-white shadow-2xs space-y-3 flex flex-col justify-start"
                     >
-                      <div className="flex items-center gap-2">
-                        <div className={`p-1.5 rounded-lg ${group.color}`}>
+                      <div className="flex items-center gap-2.5 pb-1">
+                        <div className={`p-1.5 rounded-lg flex items-center justify-center shrink-0 ${group.color}`}>
                           <IconComp className="h-4 w-4" />
                         </div>
-                        <h3 className="text-sm font-bold text-foreground">{group.title}</h3>
+                        <h3 className="text-sm sm:text-base font-bold text-slate-900">{group.title}</h3>
                       </div>
 
-                      <div className="space-y-2 pt-1">
+                      <div className="space-y-2.5">
                         {group.items.map((item) => {
                           const isChecked = Boolean(recommendedItemToggles[item.id]);
                           return (
-                            <label
+                            <div
                               key={item.id}
-                              className={`flex items-center gap-2.5 p-2 rounded-lg border text-xs cursor-pointer select-none transition-all ${
+                              onClick={() => toggleRecommendedItem(item.id, item.modKey)}
+                              className={`border rounded-xl px-3.5 py-2.5 flex items-center gap-3 cursor-pointer select-none transition-all ${
                                 isChecked
-                                  ? 'border-primary/40 bg-primary/[0.04]'
-                                  : 'border-border bg-muted/20 opacity-70 hover:opacity-100'
+                                  ? 'border-blue-200/90 bg-white shadow-2xs hover:border-blue-300'
+                                  : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
                               }`}
                             >
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={() => toggleRecommendedItem(item.id, item.modKey)}
-                                className="h-4 w-4 rounded border-input accent-primary cursor-pointer shrink-0"
-                              />
-                              <span className="font-medium text-foreground">{item.label}</span>
-                            </label>
+                              <div
+                                className={`w-4 h-4 rounded-[4px] flex items-center justify-center shrink-0 transition-colors ${
+                                  isChecked
+                                    ? 'bg-[#2563EB] text-white'
+                                    : 'border-2 border-slate-300 bg-white'
+                                }`}
+                              >
+                                {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                              </div>
+                              <span
+                                className={`text-xs sm:text-sm flex-1 truncate ${
+                                  isChecked ? 'font-semibold text-slate-900' : 'font-medium text-slate-600'
+                                }`}
+                              >
+                                {item.label}
+                              </span>
+                            </div>
                           );
                         })}
                       </div>
@@ -717,25 +783,94 @@ export function PreStepperOnboarding({
                   );
                 })}
               </div>
+
+              {/* ============================================================ */}
+              {/* OTHER AVAILABLE MODULES (Under here, shown as Unchecked by Default) */}
+              {/* ============================================================ */}
+              <div className="pt-6 border-t border-slate-200/90 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                      Other Available Modules
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                      Specialised capabilities and feature packs you can enable anytime for your organisation.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-full self-start sm:self-auto">
+                    Available to enable • Unchecked
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                  {OTHER_AVAILABLE_FEATURE_GROUPS.map((group) => {
+                    const IconComp = group.icon;
+                    return (
+                      <div
+                        key={group.id}
+                        className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 bg-white shadow-2xs space-y-3 flex flex-col justify-start"
+                      >
+                        <div className="flex items-center gap-2.5 pb-1">
+                          <div className={`p-1.5 rounded-lg flex items-center justify-center shrink-0 ${group.color}`}>
+                            <IconComp className="h-4 w-4" />
+                          </div>
+                          <h3 className="text-sm sm:text-base font-bold text-slate-900">{group.title}</h3>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {group.items.map((item) => {
+                            const isChecked = Boolean(recommendedItemToggles[item.id]);
+                            return (
+                              <div
+                                key={item.id}
+                                onClick={() => toggleRecommendedItem(item.id, item.modKey)}
+                                className={`border rounded-xl px-3.5 py-2.5 flex items-center gap-3 cursor-pointer select-none transition-all ${
+                                  isChecked
+                                    ? 'border-blue-200/90 bg-white shadow-2xs hover:border-blue-300'
+                                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
+                                }`}
+                              >
+                                <div
+                                  className={`w-4 h-4 rounded-[4px] flex items-center justify-center shrink-0 transition-colors ${
+                                    isChecked
+                                      ? 'bg-[#2563EB] text-white'
+                                      : 'border-2 border-slate-300 bg-white'
+                                  }`}
+                                >
+                                  {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                                </div>
+                                <span
+                                  className={`text-xs sm:text-sm flex-1 truncate ${
+                                    isChecked ? 'font-semibold text-slate-900' : 'font-medium text-slate-600'
+                                  }`}
+                                >
+                                  {item.label}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </CardContent>
 
-            <CardFooter className="border-t border-border/60 pt-4 flex items-center justify-between">
-              <Button
+            <CardFooter className="border-t border-slate-100 p-6 sm:p-8 flex items-center justify-between bg-white">
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 onClick={() => setStage('industries_size')}
-                className="text-xs gap-1.5"
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
-                size="default"
                 disabled={saving}
                 onClick={handleModulesContinue}
-                className="text-xs sm:text-sm font-semibold gap-2 px-6"
+                className="px-6 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 {saving ? (
                   <>
@@ -748,7 +883,7 @@ export function PreStepperOnboarding({
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
-              </Button>
+              </button>
             </CardFooter>
           </Card>
         )}
@@ -962,7 +1097,7 @@ export function PreStepperOnboarding({
                       <Button
                         type="button"
                         size="sm"
-                        onClick={() => onEnterStepper()}
+                        onClick={() => onEnterStepper(undefined, 'control-centre')}
                         className="flex-1 sm:flex-initial font-semibold text-xs gap-1.5"
                       >
                         Continue Setup <ArrowRight className="h-3.5 w-3.5" />
