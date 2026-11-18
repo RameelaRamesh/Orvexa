@@ -239,7 +239,7 @@ export default function CommunicationPage() {
       const [meRes, convRes, peopleRes] = await Promise.all([
         fetch(`${BRANDING.apiUrl}/auth/me`, { headers }),
         fetch(`${BRANDING.apiUrl}/communication/conversations`, { headers }),
-        fetch(`${BRANDING.apiUrl}/people`, { headers }),
+        fetch(`${BRANDING.apiUrl}/people?all=true`, { headers }),
       ]);
 
       const meData = await meRes.json();
@@ -715,7 +715,10 @@ export default function CommunicationPage() {
     if (c.type === 'GROUP') return c.name || 'Group Chat';
     // Direct chat: show other person's name
     const otherId = c.participantMembershipIds.find((id) => id !== currentMembershipId);
-    return otherId ? getMemberName(otherId) : 'Direct Message';
+    const resolvedName = otherId ? getMemberName(otherId) : '';
+    if (resolvedName && resolvedName !== 'Member') return resolvedName;
+    if ((c as any).displayName) return (c as any).displayName;
+    return otherId ? 'Member' : 'Direct Message';
   };
 
   const filteredConversations = conversations.filter((c) => {

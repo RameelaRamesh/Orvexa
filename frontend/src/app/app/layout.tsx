@@ -1,8 +1,9 @@
 'use client';
 
 import '@/lib/session-isolation';
+import { getTabSessionId } from '@/lib/session-isolation';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { BRANDING } from '@/config/branding';
@@ -339,17 +340,97 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
+  const isClockedIn = !!(todayAttendance?.todaySummary?.isClockedIn ?? (todayAttendance?.clockIn && !todayAttendance?.clockOut));
+  const activeBreak = todayAttendance?.todaySummary?.activeBreak ?? todayAttendance?.breaks?.find((b: any) => !b.breakEnd);
+  const isOnBreak = !!(todayAttendance?.todaySummary?.isOnBreak ?? !!activeBreak);
+
+  const isClockedInRef = useRef<boolean>(false);
+  const activeWorkspaceRef = useRef<any>(activeWorkspace);
+  const todayAttendanceRef = useRef<any>(todayAttendance);
+  const unloadBeaconSentRef = useRef<boolean>(false);
+
+  isClockedInRef.current = isClockedIn;
+  activeWorkspaceRef.current = activeWorkspace;
+  todayAttendanceRef.current = todayAttendance;
+
+  const getPendingCloseStorageKey = (wsId: string, memId: string) =>
+    `orvexa_pending_browser_close_${wsId}_${memId || 'default'}`;
+
+  const cancelPendingAutoClockOut = (wsId: string, tabId: string, force = false) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
+    if (!token || !wsId) return;
+    fetch(`${BRANDING.apiUrl}/time/cancel-auto-clockout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'x-workspace-id': wsId,
+      },
+      body: JSON.stringify({ tabId, force }),
+    }).catch(() => {});
+  };
+
   const reloadAttendance = async () => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
     const wsId = typeof window !== 'undefined' ? localStorage.getItem('activeWorkspaceId') : null;
     if (!token || !wsId) return;
 
+    const tabId = getTabSessionId();
+
     try {
-      const attRes = await fetch(`${BRANDING.apiUrl}/time/today`, {
+      const todayUrl = tabId
+        ? `${BRANDING.apiUrl}/time/today?tabId=${encodeURIComponent(tabId)}`
+        : `${BRANDING.apiUrl}/time/today`;
+      const attRes = await fetch(todayUrl, {
         headers: { Authorization: `Bearer ${token}`, 'x-workspace-id': wsId },
       });
       const attData = await attRes.json();
       const tData = attData?.data !== undefined ? attData.data : attData;
+
+      // Fallback: if browser was previously closed while offline/unreachable and beacon did not complete,
+      // close the stale open session immediately when a new browser session opens
+      const memId = activeWorkspaceRef.current?.id || tData?.membershipId || '';
+      const fallbackKey = getPendingCloseStorageKey(wsId, memId);
+      const isNowClockedIn = !!(tData?.todaySummary?.isClockedIn ?? (tData?.clockIn && !tData?.clockOut));
+
+      try {
+        const rawPending = localStorage.getItem(fallbackKey);
+        if (rawPending) {
+          const parsed = JSON.parse(rawPending);
+          if (parsed?.tabId && parsed.tabId !== tabId) {
+            localStorage.removeItem(fallbackKey);
+            const clockInMs = tData?.clockIn ? new Date(tData.clockIn).getTime() : 0;
+            if (isNowClockedIn && parsed.closedAt && clockInMs > 0 && clockInMs <= parsed.closedAt) {
+              const outRes = await fetch(`${BRANDING.apiUrl}/time/clock-out`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                  'x-workspace-id': wsId,
+                },
+                body: JSON.stringify({
+                  notes: 'Auto clocked out on browser close',
+                  source: 'BROWSER_CLOSE',
+                  clockOutAt: new Date(parsed.closedAt).toISOString(),
+                }),
+              });
+              if (outRes.ok) {
+                const refreshedRes = await fetch(todayUrl, {
+                  headers: { Authorization: `Bearer ${token}`, 'x-workspace-id': wsId },
+                });
+                const refreshedJson = await refreshedRes.json();
+                const refreshedData = refreshedJson?.data !== undefined ? refreshedJson.data : refreshedJson;
+                setTodayAttendance(refreshedData);
+                window.dispatchEvent(new CustomEvent('time-engine-updated', { detail: refreshedData }));
+                return;
+              }
+            }
+          } else if (!isNowClockedIn) {
+            localStorage.removeItem(fallbackKey);
+          }
+        }
+      } catch {}
+
       setTodayAttendance(tData);
     } catch (err) {
       console.error('Error reloading attendance in layout:', err);
@@ -359,6 +440,30 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setCurrentTime(new Date());
     const tickInterval = setInterval(() => setCurrentTime(new Date()), 1000);
+
+    // If this exact tab just reloaded (F5 / workspace switch), immediately cancel its pending auto-clockout
+    const tabId = getTabSessionId();
+    try {
+      const rawBeaconMeta = sessionStorage.getItem('orvexa_close_beacon_meta');
+      if (rawBeaconMeta) {
+        sessionStorage.removeItem('orvexa_close_beacon_meta');
+        const meta = JSON.parse(rawBeaconMeta);
+        if (meta?.workspaceId) {
+          if (meta?.membershipId) {
+            const key = getPendingCloseStorageKey(meta.workspaceId, meta.membershipId);
+            const pendingRaw = localStorage.getItem(key);
+            if (pendingRaw) {
+              const pending = JSON.parse(pendingRaw);
+              if (pending?.tabId === (meta.tabId || tabId)) {
+                localStorage.removeItem(key);
+              }
+            }
+          }
+          cancelPendingAutoClockOut(meta.workspaceId, meta.tabId || tabId, false);
+        }
+      }
+    } catch {}
+
     reloadAttendance();
 
     const handleProfileUpdateEvent = (e: any) => {
@@ -378,9 +483,137 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const isClockedIn = !!(todayAttendance?.todaySummary?.isClockedIn ?? (todayAttendance?.clockIn && !todayAttendance?.clockOut));
-  const activeBreak = todayAttendance?.todaySummary?.activeBreak ?? todayAttendance?.breaks?.find((b: any) => !b.breakEnd);
-  const isOnBreak = !!(todayAttendance?.todaySummary?.isOnBreak ?? !!activeBreak);
+  // Automatically clock out immediately when the browser (or last app tab) is closed
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const tabId = getTabSessionId();
+    const wsId = activeWorkspace?.workspaceId || localStorage.getItem('activeWorkspaceId') || '';
+    const memId = activeWorkspace?.id || todayAttendance?.membershipId || '';
+    const channelName = wsId && memId ? `orvexa_attendance_${wsId}_${memId}` : '';
+
+    let bc: BroadcastChannel | null = null;
+    if (channelName && typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel(channelName);
+        bc.onmessage = (event) => {
+          // Another tab of the same user/workspace closed, while THIS tab is still open:
+          // cancel the pending browser-close clock-out so user remains clocked in until all tabs/browser close
+          if (event?.data?.type === 'tab_closing' && event?.data?.tabId !== tabId && !unloadBeaconSentRef.current) {
+            try {
+              localStorage.removeItem(getPendingCloseStorageKey(wsId, memId));
+            } catch {}
+            cancelPendingAutoClockOut(wsId, tabId, true);
+          }
+        };
+      } catch {}
+    }
+
+    const handleStorageFallback = (e: StorageEvent) => {
+      if (!wsId || !memId || unloadBeaconSentRef.current) return;
+      const expectedKey = getPendingCloseStorageKey(wsId, memId);
+      if (e.key === expectedKey && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed?.tabId && parsed.tabId !== tabId) {
+            localStorage.removeItem(expectedKey);
+            cancelPendingAutoClockOut(wsId, tabId, true);
+          }
+        } catch {}
+      }
+    };
+
+    const triggerBrowserCloseClockOut = () => {
+      if (unloadBeaconSentRef.current) return;
+      if (!isClockedInRef.current) return;
+
+      const token = localStorage.getItem('accessToken');
+      const currentWsId = activeWorkspaceRef.current?.workspaceId || localStorage.getItem('activeWorkspaceId');
+      const currentMemId = activeWorkspaceRef.current?.id || todayAttendanceRef.current?.membershipId || '';
+      if (!token || !currentWsId) return;
+
+      unloadBeaconSentRef.current = true;
+
+      try {
+        sessionStorage.setItem(
+          'orvexa_close_beacon_meta',
+          JSON.stringify({ workspaceId: currentWsId, membershipId: currentMemId, tabId }),
+        );
+      } catch {}
+
+      try {
+        localStorage.setItem(
+          getPendingCloseStorageKey(currentWsId, currentMemId),
+          JSON.stringify({ tabId, closedAt: Date.now() }),
+        );
+      } catch {}
+
+      try {
+        bc?.postMessage({ type: 'tab_closing', tabId });
+      } catch {}
+
+      const beaconUrl = `${BRANDING.apiUrl}/time/clock-out-beacon`;
+      const params = new URLSearchParams({
+        token,
+        workspaceId: currentWsId,
+        tabId,
+      });
+
+      let sent = false;
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        try {
+          sent = navigator.sendBeacon(beaconUrl, params);
+        } catch {
+          sent = false;
+        }
+      }
+
+      if (!sent) {
+        try {
+          fetch(beaconUrl, {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params.toString(),
+          }).catch(() => {});
+        } catch {}
+      }
+    };
+
+    const handlePageShow = () => {
+      unloadBeaconSentRef.current = false;
+      try {
+        const rawBeaconMeta = sessionStorage.getItem('orvexa_close_beacon_meta');
+        if (rawBeaconMeta) {
+          sessionStorage.removeItem('orvexa_close_beacon_meta');
+          const meta = JSON.parse(rawBeaconMeta);
+          if (meta?.workspaceId) {
+            if (meta?.membershipId) {
+              localStorage.removeItem(getPendingCloseStorageKey(meta.workspaceId, meta.membershipId));
+            }
+            cancelPendingAutoClockOut(meta.workspaceId, meta.tabId || tabId, false);
+          }
+        }
+      } catch {}
+    };
+
+    window.addEventListener('pagehide', triggerBrowserCloseClockOut);
+    window.addEventListener('unload', triggerBrowserCloseClockOut);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('storage', handleStorageFallback);
+
+    return () => {
+      window.removeEventListener('pagehide', triggerBrowserCloseClockOut);
+      window.removeEventListener('unload', triggerBrowserCloseClockOut);
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('storage', handleStorageFallback);
+      if (bc) {
+        try {
+          bc.close();
+        } catch {}
+      }
+    };
+  }, [activeWorkspace?.workspaceId, activeWorkspace?.id, todayAttendance?.membershipId]);
 
   const formatClockInTime = (dateStr?: string | null) => {
     if (!dateStr) return '09:24 AM';

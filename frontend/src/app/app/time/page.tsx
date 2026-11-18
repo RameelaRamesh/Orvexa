@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { BRANDING } from '@/config/branding';
+import { getTabSessionId } from '@/lib/session-isolation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -291,8 +292,12 @@ export default function TimeAttendancePage() {
     if (!token || !wsId) return;
     try {
       const headers = { Authorization: `Bearer ${token}`, 'x-workspace-id': wsId };
+      const tabId = getTabSessionId();
+      const todayUrl = tabId
+        ? `${BRANDING.apiUrl}/time/today?tabId=${encodeURIComponent(tabId)}`
+        : `${BRANDING.apiUrl}/time/today`;
       const [todayRes, listRes, summaryRes, shiftsRes, correctionsRes, policyRes, wsRes, leaveRes, balanceRes, meRes, peopleRes] = await Promise.all([
-        fetch(`${BRANDING.apiUrl}/time/today`, { headers }),
+        fetch(todayUrl, { headers }),
         fetch(`${BRANDING.apiUrl}/time/attendance${filterDate ? `?date=${filterDate}` : ''}`, { headers }),
         fetch(`${BRANDING.apiUrl}/time/reports/summary`, { headers }),
         fetch(`${BRANDING.apiUrl}/time/shifts`, { headers }),

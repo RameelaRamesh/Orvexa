@@ -10,18 +10,25 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { TimeService } from './time.service';
+import { PrismaService } from '../../database/prisma.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { CurrentWorkspace } from '../../common/decorators/current-workspace.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { Public } from '../../common/decorators/public.decorator';
 import { ApprovalStatus } from '@prisma/client';
 
 @UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('time')
 export class TimeController {
-  constructor(private readonly timeService: TimeService) {}
+  constructor(
+    private readonly timeService: TimeService,
+    private readonly jwtService: JwtService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // ATTENDANCE SESSIONS & EVENTS
@@ -42,9 +49,102 @@ export class TimeController {
   async clockOut(
     @CurrentWorkspace() workspaceId: string,
     @Request() req: any,
-    @Body() body: { notes?: string; source?: string },
+    @Body() body: { notes?: string; source?: string; clockOutAt?: string },
   ) {
     return this.timeService.clockOut(workspaceId, req.membershipId, body);
+  }
+
+  @Public()
+  @Post('clock-out-beacon')
+  async clockOutBeacon(@Request() req: any, @Body() body: any) {
+    try {
+      let payloadData: Record<string, any> = {};
+      if (body && typeof body === 'object' && Object.keys(body).length > 0) {
+        payloadData = body;
+      } else if (typeof body === 'string') {
+        try {
+          payloadData = JSON.parse(body);
+        } catch {
+          payloadData = Object.fromEntries(new URLSearchParams(body));
+        }
+      } else if (req?.rawBody) {
+        const rawStr = Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf8') : String(req.rawBody);
+        try {
+          payloadData = JSON.parse(rawStr);
+        } catch {
+          payloadData = Object.fromEntries(new URLSearchParams(rawStr));
+        }
+      }
+
+      const rawToken = typeof payloadData.token === 'string' ? payloadData.token.trim() : '';
+      const rawWorkspaceId =
+        typeof payloadData.workspaceId === 'string' ? payloadData.workspaceId.trim() : '';
+      const tabId = typeof payloadData.tabId === 'string' ? payloadData.tabId.trim() : undefined;
+
+      if (!rawToken) {
+        return { ok: false };
+      }
+
+      const decoded = await this.jwtService.verifyAsync<{
+        sub: string;
+        tokenVersion?: number;
+      }>(rawToken);
+
+      if (!decoded?.sub) {
+        return { ok: false };
+      }
+
+      const user = await this.prisma.user.findUnique({
+        where: { id: decoded.sub },
+        select: { id: true, status: true, tokenVersion: true },
+      });
+
+      if (!user || user.status !== 'ACTIVE') {
+        return { ok: false };
+      }
+
+      if (decoded.tokenVersion !== undefined && decoded.tokenVersion !== user.tokenVersion) {
+        return { ok: false };
+      }
+
+      const workspaceId =
+        rawWorkspaceId && rawWorkspaceId !== 'undefined' && rawWorkspaceId !== 'null'
+          ? rawWorkspaceId
+          : undefined;
+
+      const membership = await this.prisma.membership.findFirst({
+        where: {
+          userId: user.id,
+          status: 'ACTIVE',
+          ...(workspaceId ? { workspaceId } : {}),
+        },
+        select: { id: true, workspaceId: true },
+      });
+
+      if (!membership) {
+        return { ok: false };
+      }
+
+      return this.timeService.scheduleBrowserCloseClockOut(membership.workspaceId, membership.id, {
+        tabId,
+      });
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  @Post('cancel-auto-clockout')
+  async cancelAutoClockOut(
+    @CurrentWorkspace() workspaceId: string,
+    @Request() req: any,
+    @Body() body: { tabId?: string; force?: boolean },
+  ) {
+    return this.timeService.cancelBrowserCloseClockOut(
+      workspaceId,
+      req.membershipId,
+      body?.tabId,
+      !!body?.force,
+    );
   }
 
   @Post('break/start')
@@ -64,8 +164,12 @@ export class TimeController {
   }
 
   @Get('today')
-  async getTodayStatus(@CurrentWorkspace() workspaceId: string, @Request() req: any) {
-    return this.timeService.getTodayStatus(workspaceId, req.membershipId);
+  async getTodayStatus(
+    @CurrentWorkspace() workspaceId: string,
+    @Request() req: any,
+    @Query('tabId') tabId?: string,
+  ) {
+    return this.timeService.getTodayStatus(workspaceId, req.membershipId, tabId);
   }
 
   @Get('attendance')

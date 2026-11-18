@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BRANDING } from '@/config/branding';
+import { getTabSessionId } from '@/lib/session-isolation';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -63,9 +64,13 @@ export default function HomePage() {
 
     const fetchData = async () => {
       try {
+        const tabId = getTabSessionId();
+        const todayUrl = tabId
+          ? `${BRANDING.apiUrl}/time/today?tabId=${encodeURIComponent(tabId)}`
+          : `${BRANDING.apiUrl}/time/today`;
         const [profRes, attRes, taskRes, projRes, onbRes, analyticsRes, peopleRes] = await Promise.all([
           fetch(`${BRANDING.apiUrl}/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
-          fetch(`${BRANDING.apiUrl}/time/today`, {
+          fetch(todayUrl, {
             headers: { Authorization: `Bearer ${token}`, 'x-workspace-id': wsId },
           }),
           fetch(`${BRANDING.apiUrl}/tasks`, {

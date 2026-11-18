@@ -71,3 +71,21 @@ export function initSessionIsolation() {
 if (typeof window !== 'undefined') {
   initSessionIsolation();
 }
+
+/**
+ * Returns a stable identifier for the current browser tab.
+ * Persists across page reloads (F5) via sessionStorage, and resets when the tab or browser is closed.
+ */
+export function getTabSessionId(): string {
+  if (typeof window === 'undefined' || !window.sessionStorage) return '';
+  try {
+    let tabId = sessionStorage.getItem('orvexa_tab_id');
+    if (!tabId) {
+      tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem('orvexa_tab_id', tabId);
+    }
+    return tabId;
+  } catch {
+    return '';
+  }
+}

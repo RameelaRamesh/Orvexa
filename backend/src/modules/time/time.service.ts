@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { ApprovalStatus, AttendanceStatus } from '@prisma/client';
@@ -38,8 +39,142 @@ export const DEFAULT_ATTENDANCE_POLICY: AttendancePolicy = {
 };
 
 @Injectable()
-export class TimeService {
+export class TimeService implements OnModuleDestroy {
+  private readonly pendingBrowserCloses = new Map<
+    string,
+    { tabId?: string; closedAt: Date; timer: NodeJS.Timeout }
+  >();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleDestroy() {
+    for (const entry of this.pendingBrowserCloses.values()) {
+      clearTimeout(entry.timer);
+    }
+    this.pendingBrowserCloses.clear();
+  }
+
+  private getPendingCloseKey(workspaceId: string, membershipId: string) {
+    return `${workspaceId}:${membershipId}`;
+  }
+
+  private clearPendingBrowserClose(workspaceId: string, membershipId: string) {
+    const key = this.getPendingCloseKey(workspaceId, membershipId);
+    const existing = this.pendingBrowserCloses.get(key);
+    if (existing) {
+      clearTimeout(existing.timer);
+      this.pendingBrowserCloses.delete(key);
+    }
+  }
+
+  scheduleBrowserCloseClockOut(
+    workspaceId: string,
+    membershipId: string,
+    options?: { tabId?: string; graceMs?: number },
+  ) {
+    const key = this.getPendingCloseKey(workspaceId, membershipId);
+    const closedAt = new Date();
+    const graceMs = options?.graceMs ?? 4000;
+
+    const existing = this.pendingBrowserCloses.get(key);
+    if (existing) {
+      clearTimeout(existing.timer);
+    }
+
+    const timer = setTimeout(() => {
+      this.pendingBrowserCloses.delete(key);
+      void this.executeBrowserCloseClockOut(workspaceId, membershipId, closedAt);
+    }, graceMs);
+
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+
+    this.pendingBrowserCloses.set(key, {
+      tabId: options?.tabId,
+      closedAt,
+      timer,
+    });
+
+    return { scheduled: true };
+  }
+
+  cancelBrowserCloseClockOut(
+    workspaceId: string,
+    membershipId: string,
+    tabId?: string,
+    force = false,
+  ) {
+    const key = this.getPendingCloseKey(workspaceId, membershipId);
+    const existing = this.pendingBrowserCloses.get(key);
+    if (!existing) {
+      return { cancelled: false };
+    }
+
+    if (force || !existing.tabId || (tabId && existing.tabId === tabId)) {
+      clearTimeout(existing.timer);
+      this.pendingBrowserCloses.delete(key);
+      return { cancelled: true };
+    }
+
+    return { cancelled: false };
+  }
+
+  private async resolvePendingBrowserClose(
+    workspaceId: string,
+    membershipId: string,
+    tabId?: string,
+  ) {
+    const key = this.getPendingCloseKey(workspaceId, membershipId);
+    const pending = this.pendingBrowserCloses.get(key);
+    if (!pending || !tabId) {
+      return;
+    }
+
+    if (pending.tabId && pending.tabId === tabId) {
+      // Same tab reloaded (F5) — keep the active attendance session running
+      clearTimeout(pending.timer);
+      this.pendingBrowserCloses.delete(key);
+      return;
+    }
+
+    // Different tab / reopened browser after close — flush clock-out immediately before reading status
+    clearTimeout(pending.timer);
+    this.pendingBrowserCloses.delete(key);
+    await this.executeBrowserCloseClockOut(workspaceId, membershipId, pending.closedAt);
+  }
+
+  private async executeBrowserCloseClockOut(
+    workspaceId: string,
+    membershipId: string,
+    closedAt: Date,
+  ) {
+    try {
+      const active = await this.prisma.attendance.findFirst({
+        where: {
+          workspaceId,
+          membershipId,
+          clockOut: null,
+        },
+        orderBy: { clockIn: 'desc' },
+      });
+
+      if (!active) return;
+
+      // Never close a brand-new session that started after the browser closed
+      if (new Date(active.clockIn).getTime() > closedAt.getTime()) {
+        return;
+      }
+
+      await this.clockOut(workspaceId, membershipId, {
+        notes: 'Auto clocked out on browser close',
+        source: 'BROWSER_CLOSE',
+        clockOutAt: closedAt,
+      });
+    } catch {
+      // Ignore if already clocked out or attendance disabled
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // MODULE ENTITLEMENT & POLICY ENGINE
@@ -116,6 +251,7 @@ export class TimeService {
     options?: { notes?: string; source?: string; timezone?: string; shiftId?: string } | string,
   ) {
     await this.ensureAttendanceEnabled(workspaceId);
+    this.clearPendingBrowserClose(workspaceId, membershipId);
 
     // Auto-resolve any abandoned sessions from previous days first
     await this.autoCloseMissedCheckouts(workspaceId);
@@ -256,9 +392,10 @@ export class TimeService {
   async clockOut(
     workspaceId: string,
     membershipId: string,
-    options?: { notes?: string; source?: string } | string,
+    options?: { notes?: string; source?: string; clockOutAt?: string | Date } | string,
   ) {
     await this.ensureAttendanceEnabled(workspaceId);
+    this.clearPendingBrowserClose(workspaceId, membershipId);
 
     const notesStr = typeof options === 'string' ? options : options?.notes;
     const policy = await this.getAttendancePolicy(workspaceId);
@@ -277,7 +414,20 @@ export class TimeService {
       throw new NotFoundException('No active clock-in session found to clock out');
     }
 
-    const clockOutTime = new Date();
+    const now = new Date();
+    let clockOutTime = now;
+    const requestedClockOutAt = typeof options === 'object' ? options?.clockOutAt : undefined;
+    if (requestedClockOutAt) {
+      const parsed = new Date(requestedClockOutAt);
+      if (!isNaN(parsed.getTime())) {
+        const activeStart = new Date(active.clockIn);
+        if (parsed >= activeStart && parsed <= now) {
+          clockOutTime = parsed;
+        } else if (parsed < activeStart) {
+          clockOutTime = activeStart;
+        }
+      }
+    }
 
     // Chronological validation
     if (clockOutTime < new Date(active.clockIn)) {
@@ -430,7 +580,8 @@ export class TimeService {
   // DAILY STATUS & AGGREGATE SUMMARY FOR EMPLOYEES & MANAGERS
   // ---------------------------------------------------------------------------
 
-  async getTodayStatus(workspaceId: string, membershipId: string) {
+  async getTodayStatus(workspaceId: string, membershipId: string, tabId?: string) {
+    await this.resolvePendingBrowserClose(workspaceId, membershipId, tabId);
     await this.autoCloseMissedCheckouts(workspaceId);
     const policy = await this.getAttendancePolicy(workspaceId);
 
