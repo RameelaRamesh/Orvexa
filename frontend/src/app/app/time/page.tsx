@@ -114,6 +114,7 @@ export default function TimeAttendancePage() {
   const [exportStartDate, setExportStartDate] = useState<string>(getTodayDateString);
   const [exportEndDate, setExportEndDate] = useState<string>(getTodayDateString);
   const [exportingCSV, setExportingCSV] = useState<boolean>(false);
+  const [exportingPDF, setExportingPDF] = useState<boolean>(false);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAttendanceDisabled, setIsAttendanceDisabled] = useState(false);
@@ -1009,6 +1010,202 @@ export default function TimeAttendancePage() {
     }
   };
 
+  const executeExportPDF = async (start: string, end: string) => {
+    if (!token || !wsId) return;
+    setExportingPDF(true);
+    try {
+      const headers = { Authorization: `Bearer ${token}`, 'x-workspace-id': wsId };
+      const params = new URLSearchParams();
+      if (start && end) {
+        params.set('startDate', start);
+        params.set('endDate', end);
+      } else if (start) {
+        params.set('startDate', start);
+      } else if (end) {
+        params.set('endDate', end);
+      }
+
+      const res = await fetch(
+        `${BRANDING.apiUrl}/time/attendance${params.toString() ? `?${params.toString()}` : ''}`,
+        { headers },
+      );
+      const raw = await res.json();
+      const list: any[] = Array.isArray(raw) ? raw : raw.data || [];
+
+      if (list.length === 0) {
+        toast.info(
+          `No attendance records found ${start && end ? `from ${start} to ${end}` : 'for selected range'}.`,
+        );
+        return;
+      }
+
+      const { default: jsPDF } = await import('jspdf');
+      const autoTable = (await import('jspdf-autotable')).default;
+
+      const doc = new jsPDF({
+        orientation: 'landscape',
+        unit: 'pt',
+        format: 'a4',
+      });
+
+      const nowMs = currentTime ? currentTime.getTime() : Date.now();
+      let totalWorkMinsAll = 0;
+
+      const tableData = list.map((a) => {
+        const clockInMs = new Date(a.clockIn).getTime();
+        const endPointMs = a.clockOut ? new Date(a.clockOut).getTime() : nowMs;
+        const gross = Math.max(0, Math.round((endPointMs - clockInMs) / 60000));
+        let brk = 0;
+        (a.breaks || []).forEach((b: any) => {
+          if (b.durationMinutes && b.durationMinutes > 0) brk += b.durationMinutes;
+          else if (b.breakEnd)
+            brk += Math.max(
+              0,
+              Math.round((new Date(b.breakEnd).getTime() - new Date(b.breakStart).getTime()) / 60000),
+            );
+          else if (b.breakStart)
+            brk += Math.max(0, Math.round((nowMs - new Date(b.breakStart).getTime()) / 60000));
+        });
+        const effBrk = Math.max(a.totalBreakMinutes || 0, brk);
+        const net =
+          a.clockOut && a.totalWorkMinutes && a.totalWorkMinutes > 0
+            ? a.totalWorkMinutes
+            : Math.max(0, gross - effBrk);
+
+        totalWorkMinsAll += net;
+
+        const employeeName =
+          `${a.membership?.user?.firstName || ''} ${a.membership?.user?.lastName || ''}`.trim() ||
+          'Staff';
+        const email = a.membership?.user?.email || '-';
+        const dept = a.membership?.department?.name || 'General';
+        const dateStr = new Date(a.date || a.clockIn).toLocaleDateString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+        });
+        const inStr = new Date(a.clockIn).toLocaleTimeString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+        const outStr = a.clockOut
+          ? new Date(a.clockOut).toLocaleTimeString('en-IN', {
+              timeZone: 'Asia/Kolkata',
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })
+          : 'Active (On Shift)';
+        const netHours = (net / 60).toFixed(2);
+        const statusText = a.clockOut
+          ? a.status === 'HALF_DAY'
+            ? 'HALF DAY'
+            : a.status === 'LATE'
+            ? 'LATE'
+            : 'COMPLETED'
+          : 'ON SHIFT';
+
+        return [
+          employeeName,
+          email,
+          dept,
+          dateStr,
+          inStr,
+          outStr,
+          `${netHours} hrs`,
+          `${effBrk}m`,
+          statusText,
+        ];
+      });
+
+      const fileRange =
+        start && end ? `${start}_to_${end}` : start ? `from_${start}` : end ? `to_${end}` : 'all_dates';
+      const rangeDisplay =
+        start && end ? `${start} to ${end}` : start ? `From ${start}` : end ? `Until ${end}` : 'All Recorded Dates';
+
+      // Header styling
+      doc.setFontSize(16);
+      doc.setTextColor(30, 41, 59);
+      doc.text('Vattara Solutions - Time & Attendance Report', 40, 40);
+
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `Date Range: ${rangeDisplay}   |   Generated: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}   |   Total Records: ${list.length}   |   Total Work: ${(totalWorkMinsAll / 60).toFixed(1)} hrs`,
+        40,
+        56,
+      );
+
+      autoTable(doc, {
+        startY: 70,
+        head: [
+          [
+            'Employee Name',
+            'Email',
+            'Department',
+            'Date',
+            'Clock In',
+            'Clock Out',
+            'Net Hours',
+            'Break',
+            'Status',
+          ],
+        ],
+        body: tableData,
+        theme: 'striped',
+        headStyles: {
+          fillColor: [30, 41, 59],
+          textColor: [255, 255, 255],
+          fontSize: 8.5,
+          fontStyle: 'bold',
+          halign: 'left',
+        },
+        styles: {
+          fontSize: 8,
+          cellPadding: 4,
+          textColor: [30, 41, 59],
+          overflow: 'linebreak',
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252],
+        },
+        columnStyles: {
+          0: { cellWidth: 100 },
+          1: { cellWidth: 140 },
+          2: { cellWidth: 80 },
+          3: { cellWidth: 70 },
+          4: { cellWidth: 80 },
+          5: { cellWidth: 80 },
+          6: { cellWidth: 65, halign: 'right' },
+          7: { cellWidth: 50, halign: 'right' },
+          8: { cellWidth: 75, halign: 'center' },
+        },
+        didDrawPage: (data: any) => {
+          const pageCount = (doc as any).internal.getNumberOfPages();
+          doc.setFontSize(8);
+          doc.setTextColor(148, 163, 184);
+          const pageSize = doc.internal.pageSize;
+          const pageHeight = pageSize.height || pageSize.getHeight();
+          const pageWidth = pageSize.width || pageSize.getWidth();
+          doc.text(
+            `Page ${data.pageNumber} of ${pageCount}`,
+            pageWidth - 80,
+            pageHeight - 20,
+          );
+        },
+      });
+
+      doc.save(`attendance-logs-${fileRange}.pdf`);
+      setShowExportModal(false);
+      toast.success('Attendance PDF exported successfully!');
+    } catch (err: any) {
+      console.error('PDF export error:', err);
+      toast.error(err.message || 'Failed to export PDF');
+    } finally {
+      setExportingPDF(false);
+    }
+  };
+
   // Leave Handlers
   const handleApplyLeave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1397,7 +1594,7 @@ export default function TimeAttendancePage() {
       </div>
         <div className="flex items-center gap-2 justify-end self-end sm:self-center pb-1 sm:pb-0">
           <Button variant="outline" size="sm" onClick={handleExportCSV} className="gap-1.5 text-xs h-8">
-            <Download className="h-3.5 w-3.5" /> Export CSV
+            <Download className="h-3.5 w-3.5" /> Export (CSV / PDF)
           </Button>
           <Button variant="ghost" size="sm" onClick={loadAllData} className="gap-1.5 text-xs h-8 text-muted-foreground hover:text-foreground">
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -2693,8 +2890,8 @@ export default function TimeAttendancePage() {
                   <Download className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold text-foreground">Export Attendance (CSV)</h2>
-                  <p className="text-xs text-muted-foreground">Select date range from and to</p>
+                  <h2 className="text-base font-semibold text-foreground">Export Attendance Records</h2>
+                  <p className="text-xs text-muted-foreground">Select date range to download as CSV or PDF</p>
                 </div>
               </div>
               <button
@@ -2804,18 +3001,33 @@ export default function TimeAttendancePage() {
               </div>
             </div>
 
-            <div className="mt-6 flex justify-end gap-2 border-t border-border pt-3">
-              <Button variant="outline" size="sm" onClick={() => setShowExportModal(false)}>
+            <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowExportModal(false)}
+                disabled={exportingCSV || exportingPDF}
+              >
                 Cancel
               </Button>
               <Button
+                variant="outline"
                 size="sm"
                 onClick={() => executeExportCSV(exportStartDate, exportEndDate)}
-                disabled={exportingCSV}
+                disabled={exportingCSV || exportingPDF}
                 className="gap-1.5"
               >
                 <Download className="h-3.5 w-3.5" />
                 {exportingCSV ? 'Exporting...' : 'Download CSV'}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => executeExportPDF(exportStartDate, exportEndDate)}
+                disabled={exportingCSV || exportingPDF}
+                className="gap-1.5"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                {exportingPDF ? 'Generating PDF...' : 'Download PDF'}
               </Button>
             </div>
           </div>
