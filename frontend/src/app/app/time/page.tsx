@@ -21,6 +21,7 @@ import {
   Plus,
   Users,
   Check,
+  X,
   XCircle,
   Filter,
   Search,
@@ -97,8 +98,22 @@ export default function TimeAttendancePage() {
     return `${year}-${month}-${day}`;
   };
 
+  const getYesterdayDateString = () => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
   // Filters & State - Defaults to Today's date
-  const [filterDate, setFilterDate] = useState<string>(getTodayDateString);
+  const [filterStartDate, setFilterStartDate] = useState<string>(getTodayDateString);
+  const [filterEndDate, setFilterEndDate] = useState<string>(getTodayDateString);
+  const [showExportModal, setShowExportModal] = useState<boolean>(false);
+  const [exportStartDate, setExportStartDate] = useState<string>(getTodayDateString);
+  const [exportEndDate, setExportEndDate] = useState<string>(getTodayDateString);
+  const [exportingCSV, setExportingCSV] = useState<boolean>(false);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAttendanceDisabled, setIsAttendanceDisabled] = useState(false);
@@ -296,9 +311,21 @@ export default function TimeAttendancePage() {
       const todayUrl = tabId
         ? `${BRANDING.apiUrl}/time/today?tabId=${encodeURIComponent(tabId)}`
         : `${BRANDING.apiUrl}/time/today`;
+
+      const params = new URLSearchParams();
+      if (filterStartDate && filterEndDate) {
+        params.set('startDate', filterStartDate);
+        params.set('endDate', filterEndDate);
+      } else if (filterStartDate) {
+        params.set('startDate', filterStartDate);
+      } else if (filterEndDate) {
+        params.set('endDate', filterEndDate);
+      }
+      const attendanceUrl = `${BRANDING.apiUrl}/time/attendance${params.toString() ? `?${params.toString()}` : ''}`;
+
       const [todayRes, listRes, summaryRes, shiftsRes, correctionsRes, policyRes, wsRes, leaveRes, balanceRes, meRes, peopleRes] = await Promise.all([
         fetch(todayUrl, { headers }),
-        fetch(`${BRANDING.apiUrl}/time/attendance${filterDate ? `?date=${filterDate}` : ''}`, { headers }),
+        fetch(attendanceUrl, { headers }),
         fetch(`${BRANDING.apiUrl}/time/reports/summary`, { headers }),
         fetch(`${BRANDING.apiUrl}/time/shifts`, { headers }),
         fetch(`${BRANDING.apiUrl}/time/corrections`, { headers }),
@@ -397,7 +424,10 @@ export default function TimeAttendancePage() {
         } else {
           const sDateStr = new Date(s.date || s.clockIn).toISOString().slice(0, 10);
           const todayDateStr = new Date().toISOString().slice(0, 10);
-          if (!filterDate || filterDate === sDateStr || filterDate === todayDateStr) {
+          const isWithinRange =
+            (!filterStartDate || sDateStr >= filterStartDate) &&
+            (!filterEndDate || sDateStr <= filterEndDate);
+          if (isWithinRange || sDateStr === todayDateStr) {
             combinedList.unshift(merged);
           }
         }
@@ -536,7 +566,7 @@ export default function TimeAttendancePage() {
       window.removeEventListener('attendance-updated', handleSyncEvent);
       window.removeEventListener('time-engine-updated', handleSyncEvent);
     };
-  }, [filterDate]);
+  }, [filterStartDate, filterEndDate]);
 
   // Clock Actions
   const handleClockIn = async () => {
@@ -871,14 +901,42 @@ export default function TimeAttendancePage() {
   };
 
   // Export CSV
-  const handleExportCSV = async () => {
+  const handleExportCSV = () => {
+    setExportStartDate(filterStartDate);
+    setExportEndDate(filterEndDate);
+    setShowExportModal(true);
+  };
+
+  const executeExportCSV = async (start: string, end: string) => {
+    if (!token || !wsId) return;
+    setExportingCSV(true);
     try {
-      if (filteredLogs.length === 0) {
-        toast.info('No attendance records available to export.');
+      const headers = { Authorization: `Bearer ${token}`, 'x-workspace-id': wsId };
+      const params = new URLSearchParams();
+      if (start && end) {
+        params.set('startDate', start);
+        params.set('endDate', end);
+      } else if (start) {
+        params.set('startDate', start);
+      } else if (end) {
+        params.set('endDate', end);
+      }
+
+      const res = await fetch(
+        `${BRANDING.apiUrl}/time/attendance${params.toString() ? `?${params.toString()}` : ''}`,
+        { headers },
+      );
+      const raw = await res.json();
+      const list: any[] = Array.isArray(raw) ? raw : raw.data || [];
+
+      if (list.length === 0) {
+        toast.info(
+          `No attendance records found ${start && end ? `from ${start} to ${end}` : 'for selected range'}.`,
+        );
         return;
       }
 
-      const rows = filteredLogs.map((a) => {
+      const rows = list.map((a) => {
         const nowMs = currentTime ? currentTime.getTime() : Date.now();
         const clockInMs = new Date(a.clockIn).getTime();
         const endPointMs = a.clockOut ? new Date(a.clockOut).getTime() : nowMs;
@@ -886,44 +944,68 @@ export default function TimeAttendancePage() {
         let brk = 0;
         (a.breaks || []).forEach((b: any) => {
           if (b.durationMinutes && b.durationMinutes > 0) brk += b.durationMinutes;
-          else if (b.breakEnd) brk += Math.max(0, Math.round((new Date(b.breakEnd).getTime() - new Date(b.breakStart).getTime()) / 60000));
-          else if (b.breakStart) brk += Math.max(0, Math.round((nowMs - new Date(b.breakStart).getTime()) / 60000));
+          else if (b.breakEnd)
+            brk += Math.max(
+              0,
+              Math.round((new Date(b.breakEnd).getTime() - new Date(b.breakStart).getTime()) / 60000),
+            );
+          else if (b.breakStart)
+            brk += Math.max(0, Math.round((nowMs - new Date(b.breakStart).getTime()) / 60000));
         });
         const effBrk = Math.max(a.totalBreakMinutes || 0, brk);
-        const net = (a.clockOut && a.totalWorkMinutes && a.totalWorkMinutes > 0) ? a.totalWorkMinutes : Math.max(0, gross - effBrk);
+        const net =
+          a.clockOut && a.totalWorkMinutes && a.totalWorkMinutes > 0
+            ? a.totalWorkMinutes
+            : Math.max(0, gross - effBrk);
 
         return {
-          'Employee Name': `${a.membership?.user?.firstName || ''} ${a.membership?.user?.lastName || ''}`.trim() || 'Staff',
-          'Email': a.membership?.user?.email || '',
-          'Department': a.membership?.department?.name || 'General',
-          'Team': a.membership?.team?.name || '',
-          'Date': new Date(a.date || a.clockIn).toLocaleDateString(),
+          'Employee Name':
+            `${a.membership?.user?.firstName || ''} ${a.membership?.user?.lastName || ''}`.trim() ||
+            'Staff',
+          Email: a.membership?.user?.email || '',
+          Department: a.membership?.department?.name || 'General',
+          Team: a.membership?.team?.name || '',
+          Date: new Date(a.date || a.clockIn).toLocaleDateString(),
           'Clock In': new Date(a.clockIn).toLocaleTimeString(),
           'Clock Out': a.clockOut ? new Date(a.clockOut).toLocaleTimeString() : 'Active',
-          'Net Hours': (net < 480 && (net / 60).toFixed(1) === '8.0') ? '7.9' : (net / 60).toFixed(1),
+          'Net Hours':
+            net < 480 && (net / 60).toFixed(1) === '8.0' ? '7.9' : (net / 60).toFixed(1),
           'Net Minutes': net,
           'Total Break Minutes': effBrk,
           'Breaks Count': (a.breaks || []).length,
-          'Status': a.clockOut ? (a.status === 'HALF_DAY' ? 'HALF DAY' : a.status === 'LATE' ? 'LATE' : 'COMPLETED') : 'ON SHIFT',
+          Status: a.clockOut
+            ? a.status === 'HALF_DAY'
+              ? 'HALF DAY'
+              : a.status === 'LATE'
+              ? 'LATE'
+              : 'COMPLETED'
+            : 'ON SHIFT',
         };
       });
 
-      const headers = Object.keys(rows[0]);
+      const csvColumns = Object.keys(rows[0]);
       const csvContent = [
-        headers.join(','),
-        ...rows.map((r: any) => headers.map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(',')),
+        csvColumns.join(','),
+        ...rows.map((r: any) =>
+          csvColumns.map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(','),
+        ),
       ].join('\n');
 
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `attendance-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+      const fileRange =
+        start && end ? `${start}_to_${end}` : start ? `from_${start}` : end ? `to_${end}` : 'all_dates';
+      a.download = `attendance-logs-${fileRange}.csv`;
       a.click();
       window.URL.revokeObjectURL(url);
+      setShowExportModal(false);
       toast.success('Attendance records exported successfully!');
     } catch (err: any) {
       toast.error(err.message || 'Failed to export CSV');
+    } finally {
+      setExportingCSV(false);
     }
   };
 
@@ -1420,18 +1502,47 @@ export default function TimeAttendancePage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
-                <input
-                  type="date"
-                  value={filterDate}
-                  onChange={(e) => setFilterDate(e.target.value)}
-                  className="px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-                />
-                {filterDate ? (
-                  <Button variant="ghost" size="sm" onClick={() => setFilterDate('')} className="text-[11px] h-7 px-2 text-muted-foreground hover:text-foreground">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="font-medium text-[11px]">From</span>
+                  <input
+                    type="date"
+                    value={filterStartDate}
+                    onChange={(e) => setFilterStartDate(e.target.value)}
+                    className="px-2 py-1 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="font-medium text-[11px]">To</span>
+                  <input
+                    type="date"
+                    value={filterEndDate}
+                    onChange={(e) => setFilterEndDate(e.target.value)}
+                    className="px-2 py-1 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  />
+                </div>
+                {filterStartDate || filterEndDate ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setFilterStartDate('');
+                      setFilterEndDate('');
+                    }}
+                    className="text-[11px] h-7 px-2 text-muted-foreground hover:text-foreground"
+                  >
                     All Dates
                   </Button>
                 ) : (
-                  <Button variant="ghost" size="sm" onClick={() => setFilterDate(getTodayDateString())} className="text-[11px] h-7 px-2 text-muted-foreground hover:text-foreground">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const today = getTodayDateString();
+                      setFilterStartDate(today);
+                      setFilterEndDate(today);
+                    }}
+                    className="text-[11px] h-7 px-2 text-muted-foreground hover:text-foreground"
+                  >
                     Today
                   </Button>
                 )}
@@ -2564,6 +2675,147 @@ export default function TimeAttendancePage() {
               </Button>
               <Button size="sm" onClick={handleCreateShift}>
                 Save Shift
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: EXPORT ATTENDANCE CSV (FROM AND TO DATE RANGE)
+          ========================================================================= */}
+      {showExportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-xl animate-in fade-in-50 zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                  <Download className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-foreground">Export Attendance (CSV)</h2>
+                  <p className="text-xs text-muted-foreground">Select date range from and to</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="text-muted-foreground hover:text-foreground p-1 rounded-md"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="mt-4">
+              <label className="text-xs font-medium text-muted-foreground block mb-1.5">Quick Presets</label>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-[11px] h-7 px-2.5"
+                  onClick={() => {
+                    const today = getTodayDateString();
+                    setExportStartDate(today);
+                    setExportEndDate(today);
+                  }}
+                >
+                  Today
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-[11px] h-7 px-2.5"
+                  onClick={() => {
+                    const yest = getYesterdayDateString();
+                    setExportStartDate(yest);
+                    setExportEndDate(yest);
+                  }}
+                >
+                  Yesterday
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-[11px] h-7 px-2.5"
+                  onClick={() => {
+                    const now = new Date();
+                    const day = now.getDay();
+                    const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+                    const mon = new Date(now.setDate(diff));
+                    const monStr = `${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, '0')}-${String(mon.getDate()).padStart(2, '0')}`;
+                    setExportStartDate(monStr);
+                    setExportEndDate(getTodayDateString());
+                  }}
+                >
+                  This Week
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-[11px] h-7 px-2.5"
+                  onClick={() => {
+                    const now = new Date();
+                    const firstStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+                    setExportStartDate(firstStr);
+                    setExportEndDate(getTodayDateString());
+                  }}
+                >
+                  This Month
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-[11px] h-7 px-2.5"
+                  onClick={() => {
+                    setExportStartDate('');
+                    setExportEndDate('');
+                  }}
+                >
+                  All Records
+                </Button>
+              </div>
+            </div>
+
+            {/* From & To Inputs */}
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-foreground block mb-1">From Date</label>
+                <input
+                  type="date"
+                  value={exportStartDate}
+                  onChange={(e) => setExportStartDate(e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-foreground block mb-1">To Date</label>
+                <input
+                  type="date"
+                  value={exportEndDate}
+                  onChange={(e) => setExportEndDate(e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2 border-t border-border pt-3">
+              <Button variant="outline" size="sm" onClick={() => setShowExportModal(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => executeExportCSV(exportStartDate, exportEndDate)}
+                disabled={exportingCSV}
+                className="gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {exportingCSV ? 'Exporting...' : 'Download CSV'}
               </Button>
             </div>
           </div>

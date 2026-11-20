@@ -718,6 +718,14 @@ export class TimeService implements OnModuleDestroy {
       const end = new Date(query.endDate);
       end.setHours(23, 59, 59, 999);
       where.date = { gte: start, lte: end };
+    } else if (query?.startDate) {
+      const start = new Date(query.startDate);
+      start.setHours(0, 0, 0, 0);
+      where.date = { gte: start };
+    } else if (query?.endDate) {
+      const end = new Date(query.endDate);
+      end.setHours(23, 59, 59, 999);
+      where.date = { lte: end };
     } else if (query?.date) {
       const targetDate = new Date(query.date);
       targetDate.setHours(0, 0, 0, 0);
