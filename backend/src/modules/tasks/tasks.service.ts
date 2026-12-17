@@ -3,7 +3,6 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
-  OnModuleInit,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { TaskStatus, PriorityLevel, ApprovalStatus } from '@prisma/client';
@@ -50,16 +49,9 @@ export interface WorkflowExecution {
 }
 
 @Injectable()
-export class TasksService implements OnModuleInit {
-  onModuleInit() {
-    setTimeout(() => {
-      this.checkOverdueTasks().catch(() => null);
-    }, 5000);
+export class TasksService {
+  private lastOverdueCheckByWorkspace = new Map<string, number>();
 
-    setInterval(() => {
-      this.checkOverdueTasks().catch(() => null);
-    }, 60000);
-  }
   constructor(private readonly prisma: PrismaService) {}
 
   // ---------------------------------------------------------------------------
@@ -1594,6 +1586,14 @@ export class TasksService implements OnModuleInit {
    */
   public async checkOverdueTasks(workspaceId?: string) {
     try {
+      if (workspaceId) {
+        const nowMs = Date.now();
+        const lastRun = this.lastOverdueCheckByWorkspace.get(workspaceId) || 0;
+        if (nowMs - lastRun < 5 * 60 * 1000) {
+          return;
+        }
+        this.lastOverdueCheckByWorkspace.set(workspaceId, nowMs);
+      }
       const now = new Date();
       const overdueQueryCutoff = new Date(now.getTime() + 48 * 60 * 60 * 1000);
       const where: any = {

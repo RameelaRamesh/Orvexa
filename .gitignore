@@ -33,6 +33,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Local database backups
+backups/
+
 # OS & Editor files
 .DS_Store
 Thumbs.db

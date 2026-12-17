@@ -71,6 +71,13 @@ export function TeamNotificationListener() {
     if (!token || !wsId) return;
 
     const pollConversations = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      // Communication page polls conversations directly; skip duplicate background fetches while on that page
+      if (pathname === '/app/communication') {
+        return;
+      }
       try {
         const res = await fetch(`${BRANDING.apiUrl}/communication/conversations`, {
           headers: getHeaders(),
@@ -153,13 +160,18 @@ export function TeamNotificationListener() {
     };
 
     pollConversations();
-    const pollInterval = setInterval(pollConversations, 6000);
     const onFocus = () => pollConversations();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        pollConversations();
+      }
+    };
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
-      clearInterval(pollInterval);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [pathname, router]);
 

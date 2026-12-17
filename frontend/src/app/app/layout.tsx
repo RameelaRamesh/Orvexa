@@ -272,17 +272,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
     fetchProfile();
 
-    // Keep-alive heartbeat: ping backend every 4 minutes while tab is open
-    // Keeps cloud instances warm and prevents idle container sleep
-    const heartbeatInterval = setInterval(() => {
-      const currentToken = localStorage.getItem('accessToken');
-      if (currentToken) {
-        fetch(`${BRANDING.apiUrl}/auth/me`, {
-          headers: { Authorization: `Bearer ${currentToken}` },
-        }).catch(() => {});
-      }
-    }, 4 * 60 * 1000);
-
     // Revalidate when user returns to tab after idle
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -327,7 +316,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
     return () => {
       isMounted = false;
-      clearInterval(heartbeatInterval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('workspace-updated', handleWorkspaceUpdated as EventListener);
       window.removeEventListener('orvexa_avatar_updated', handleAvatarUpdate);

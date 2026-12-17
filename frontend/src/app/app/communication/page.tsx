@@ -163,20 +163,32 @@ export default function CommunicationPage() {
     scrollToBottom(false);
   }, [messages.length]);
 
-  // Real-time polling for active conversation messages (every 3.5s)
+  // Polling for active conversation messages (every 15s only while chat page is open & tab visible)
   useEffect(() => {
     if (!activeConversation) return;
 
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       loadMessages(activeConversation.id, true);
-    }, 3500);
+    }, 15000);
 
-    return () => clearInterval(interval);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadMessages(activeConversation.id, true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [activeConversation?.id, currentMembershipId]);
 
-  // Real-time polling for conversations list to detect messages in other chats (every 4s)
+  // Polling for conversations list to detect messages in other chats (every 30s only while chat page is open & tab visible)
   useEffect(() => {
-    const interval = setInterval(async () => {
+    const pollConversationsList = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
         const headers = getHeaders();
         const res = await fetch(`${BRANDING.apiUrl}/communication/conversations`, { headers });
@@ -224,9 +236,20 @@ export default function CommunicationPage() {
       } catch (err) {
         // silent polling catch
       }
-    }, 4000);
+    };
 
-    return () => clearInterval(interval);
+    const interval = setInterval(pollConversationsList, 30000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        pollConversationsList();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [activeConversation?.id, currentMembershipId, currentUserId]);
 
   const loadInitialData = async () => {

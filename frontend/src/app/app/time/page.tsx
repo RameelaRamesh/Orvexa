@@ -557,13 +557,16 @@ export default function TimeAttendancePage() {
     window.addEventListener('attendance-updated', handleSyncEvent);
     window.addEventListener('time-engine-updated', handleSyncEvent);
 
-    // Periodic live sync every 30s
-    const syncInterval = setInterval(() => {
-      loadAllData();
-    }, 30000);
+    // Refresh once when returning to this tab
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadAllData();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      clearInterval(syncInterval);
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('attendance-updated', handleSyncEvent);
       window.removeEventListener('time-engine-updated', handleSyncEvent);
     };

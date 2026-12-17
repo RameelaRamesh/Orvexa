@@ -261,19 +261,21 @@ export function NotificationCenter() {
       syncPushSubscription(BRANDING.apiUrl, token, wsId);
     }
 
-    const interval = setInterval(() => {
-      fetchNotifications(true);
-    }, 15000);
-
     const handleFocus = () => fetchNotifications(true);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchNotifications(true);
+      }
+    };
     const handleRefreshTrigger = () => fetchNotifications(true);
     window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('workspace-updated', handleRefreshTrigger);
     window.addEventListener('notifications-refresh', handleRefreshTrigger);
 
     return () => {
-      clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('workspace-updated', handleRefreshTrigger);
       window.removeEventListener('notifications-refresh', handleRefreshTrigger);
     };
